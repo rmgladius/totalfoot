@@ -9,8 +9,7 @@ opening-subtitle = O jogo de técnico de futebol
 opening-continue = Continuar
 opening-continue-detail = { $club } · { $season }ª temporada · { $date }
 opening-new-game-detail = Escolha as ligas e comece uma carreira
-opening-saved-game-detail = Suas carreiras e saves do Brasfoot
-opening-version = Versão { $version }
+opening-saved-game-detail = Continue uma carreira ou importe um save
 menu-back = Voltar
 
 # a.hU
@@ -27,13 +26,13 @@ initial-settings-teams-count = { $count ->
    *[other] { $count } times
 }
 initial-settings-section-leagues = Ligas Nacionais
-initial-settings-button-configure = configurar
-initial-settings-select-all = Selecionar todas as ligas
-initial-settings-section-states = Estaduais
+initial-settings-select-all = Marcar todas
+initial-settings-select-none = Desmarcar todas
+initial-settings-edit-league = Editar a liga ({ $country }) no Editor. As escolhas desta tela ficam guardadas para quando você voltar.
+initial-settings-edit-states = Editar estaduais
+initial-settings-edit-states-tip = Abre os estaduais no Editor. As escolhas desta tela ficam guardadas para quando você voltar.
 initial-settings-checkbox-play-states = Jogar estaduais
 initial-settings-checkbox-play-regionals = Jogar regionais
-initial-settings-section-international = Competições internacionais
-initial-settings-button-preferences = Preferências
 initial-settings-checkbox-club-cups = Jogar taças internacionais de clubes
 initial-settings-checkbox-national-teams = Jogar competições de seleções
 initial-settings-section-salary = Sistema de salários
@@ -48,11 +47,9 @@ initial-settings-error-no-league = Selecione pelo menos uma liga
 initial-settings-loading = Carregando os times…
 initial-settings-not-ported = Ainda não disponível no TotalFoot: esta parte do jogo ainda está sendo portada.
 initial-settings-league-not-ported = O formato desta liga (grupos, mata-mata ou acesso por mata-mata) ainda está sendo portado.
-initial-settings-prefs-title = Preferências internacionais
-initial-settings-prefs-default-groups = Usar grupos padrão na 1ª temporada (Champions / Libertadores)
-initial-settings-prefs-real-cup = Usar grupos reais da Copa do Mundo 2022
-initial-settings-prefs-close = Fechar
-add-human-coach-friendly-tournament = Criar torneio amistoso de início de temporada
+initial-settings-prefs-default-groups = Grupos padrão na 1ª temporada (Champions e Libertadores)
+initial-settings-prefs-real-cup = Grupos reais da Copa do Mundo 2022
+add-human-coach-friendly-tournament = Criar torneio amistoso na pré-temporada
 add-human-coach-friendly-name = Torneio Amistoso
 
 # a.bV
@@ -102,7 +99,6 @@ state-25 = São Paulo
 state-26 = Tocantins
 
 initial-settings-section-competitions = Competições
-initial-settings-button-states = Estaduais
 initial-settings-section-auto-coach = Técnico automático
 initial-settings-auto-coach-allowed = Permitido
 initial-settings-auto-coach-off = Desligado

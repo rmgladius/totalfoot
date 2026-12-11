@@ -102,7 +102,7 @@ impl StartScreen {
                         .hint_text(t.text("start-open-file-hint", None))
                         .font(theme::regular(13.0))
                         .margin(egui::vec2(10.0, 9.0))
-                        .desired_width(ui.available_width() - 96.0);
+                        .desired_width(ui.available_width() - 126.0);
                     let response = ui.add(edit);
                     let enter = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     let ready = !self.path.trim().is_empty();

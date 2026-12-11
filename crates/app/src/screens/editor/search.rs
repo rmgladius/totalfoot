@@ -263,7 +263,7 @@ impl EditorScreen {
                                                 ui.label(RichText::new("★").color(Color32::from_rgb(0xf5, 0xc8, 0x42)));
                                             }
                                             if p.world_class {
-                                                ui.label(RichText::new("✪").color(Color32::from_rgb(0xef, 0x44, 0x44)));
+                                                ui.label(RichText::new(crate::glyphs::WORLD_CLASS).font(theme::icon_font(13.0)).color(Color32::from_rgb(0xef, 0x44, 0x44)));
                                             }
                                         });
                                     });
@@ -285,14 +285,14 @@ impl EditorScreen {
                                     // Actions
                                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                                         if ui
-                                            .small_button("🗑")
+                                            .small_button(crate::glyphs::TRASH)
                                             .on_hover_text(t.text("editor-player-delete", None))
                                             .clicked()
                                         {
                                             delete_hit = Some((hit.club_id.clone(), hit.youth, hit.index));
                                         }
                                         if ui
-                                            .small_button("⇄")
+                                            .small_button(crate::glyphs::SWAP)
                                             .on_hover_text(t.text("editor-player-transfer", None))
                                             .clicked()
                                         {

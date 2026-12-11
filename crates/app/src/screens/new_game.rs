@@ -10,7 +10,7 @@ use brasfoot_i18n::{Translator, args};
 use brasfoot_model::countries;
 use brasfoot_model::ids::{ClubId, CountryId};
 use brasfoot_model::options::GameOptions;
-use brasfoot_simulation::new_game::{NewGame, STATES, coach_screen_divisions};
+use brasfoot_simulation::new_game::{NewGame, coach_screen_divisions};
 use eframe::egui::{self, Color32, RichText, Stroke};
 
 use crate::Navigation;
@@ -51,10 +51,15 @@ struct Settings {
     options: GameOptions,
     /// `afA`: the index of the first season in `START_YEARS`.
     year: usize,
-    /// The league row selected (`JG`).
-    row: Option<usize>,
-    prefs_open: bool,
     error: Option<String>,
+}
+
+/// Not in the original: the settings' choices while the Editor, opened from them, is on screen;
+/// put back on the leagues read again when it closes.
+struct Kept {
+    countries: Vec<i32>,
+    options: GameOptions,
+    year: usize,
 }
 
 /// The state of `a.bV`.
@@ -81,6 +86,7 @@ struct CoachStep {
 
 pub struct NewGameScreen {
     step: Step,
+    kept: Option<Kept>,
 }
 
 /// A country's name from the catalog.
@@ -127,7 +133,16 @@ impl NewGameScreen {
     /// Waits for the data sources (the Patches screen) to be read, then makes the team files of
     /// their database.
     pub fn new(_files: &GameFiles) -> Self {
-        NewGameScreen { step: Step::Waiting }
+        NewGameScreen { step: Step::Waiting, kept: None }
+    }
+
+    /// Back from the Editor: the leagues read again (it may have changed them), the choices kept.
+    pub fn reload(&mut self) {
+        if let Step::Settings(s) = &self.step {
+            let countries = s.new_game.leagues.iter().filter(|l| l.selected).map(|l| l.country).collect();
+            self.kept = Some(Kept { countries, options: s.options.clone(), year: s.year });
+            self.step = Step::Waiting;
+        }
     }
 
     /// `p.dd()` on the database's clubs and league configurations, with the game folder's options.
@@ -176,9 +191,16 @@ impl NewGameScreen {
                 None => Step::NoData,
             },
             Step::Loading(rx) => match rx.try_recv() {
-                Ok((new_game, options)) => {
-                    let row = new_game.leagues.iter().position(|l| l.selected);
-                    Step::Settings(Settings { new_game, options, year: DEFAULT_START_YEAR, row, prefs_open: false, error: None })
+                Ok((mut new_game, mut options)) => {
+                    let mut year = DEFAULT_START_YEAR;
+                    if let Some(kept) = self.kept.take() {
+                        for i in 0..new_game.leagues.len() {
+                            let country = new_game.leagues[i].country;
+                            new_game.leagues[i].selected = kept.countries.contains(&country) && !new_game.unported_format(country);
+                        }
+                        (options, year) = (kept.options, kept.year);
+                    }
+                    Step::Settings(Settings { new_game, options, year, error: None })
                 }
                 Err(mpsc::TryRecvError::Empty) => {
                     ui.ctx().request_repaint();
@@ -294,233 +316,231 @@ impl Settings {
         rx
     }
 
+    /// Not in the original's layout: the national leagues on the left; the competitions and the
+    /// career's rules on the right; both columns as tall, and the start under the right edge.
     fn show(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> SettingsAction {
         let mut action = SettingsAction::Stay;
         if menu::header(ui, t, &t.text("initial-settings-title", None), &t.text("initial-settings-subtitle", None), true) {
             action = SettingsAction::Back;
         }
-        // two columns on a wide window, one under the other on a narrow one
-        let wide = ui.available_width() >= 760.0;
-        if wide {
-            ui.columns(2, |cols| {
-                if let Some(code) = self.left_column(&mut cols[0], t, files) {
-                    action = SettingsAction::ConfigureLeague(code);
-                }
-                if self.right_column(&mut cols[1], t) {
-                    action = SettingsAction::ConfigureStates;
-                }
-            });
-        } else {
-            if let Some(code) = self.left_column(ui, t, files) {
+        let full = ui.available_width();
+        let gap = 16.0;
+        if full >= 760.0 {
+            let right_width = ((full - gap) / 2.0).floor();
+            let left_width = full - gap - right_width;
+            let top = ui.cursor().min;
+            // the right column first: the leagues' column is as tall
+            let room = egui::Rect::from_min_size(egui::pos2(top.x + left_width + gap, top.y), egui::vec2(right_width, 4000.0));
+            let right = ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| self.right_column(ui, t));
+            if right.inner {
+                action = SettingsAction::ConfigureStates;
+            }
+            let height = right.response.rect.height();
+            let room = egui::Rect::from_min_size(top, egui::vec2(left_width, height));
+            if let Some(code) = ui.scope_builder(egui::UiBuilder::new().max_rect(room), |ui| self.leagues_panel(ui, t, files, height)).inner {
                 action = SettingsAction::ConfigureLeague(code);
             }
-            ui.add_space(12.0);
+        } else {
+            if let Some(code) = self.leagues_panel(ui, t, files, 420.0) {
+                action = SettingsAction::ConfigureLeague(code);
+            }
+            ui.add_space(gap);
             if self.right_column(ui, t) {
                 action = SettingsAction::ConfigureStates;
             }
         }
-        ui.add_space(10.0);
-        ui.horizontal(|ui| {
+        ui.add_space(gap);
+        // the error on the left, the start at the right edge of the panels
+        ui.allocate_ui_with_layout(egui::vec2(full, 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if controls::sized_button(ui, &t.text("initial-settings-button-start", None), controls::Kind::Primary, true, 160.0).clicked() {
+                if self.new_game.leagues.iter().any(|l| l.selected) {
+                    action = SettingsAction::Start;
+                } else {
+                    self.error = Some(t.text("initial-settings-error-no-league", None));
+                }
+            }
             if let Some(e) = &self.error {
+                ui.add_space(12.0);
                 ui.label(RichText::new(e).color(theme::TEXT_RED).size(13.0));
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if controls::button(ui, &t.text("initial-settings-button-start", None), controls::Kind::Primary, true).clicked() {
-                    if self.new_game.leagues.iter().any(|l| l.selected) {
-                        action = SettingsAction::Start;
-                    } else {
-                        self.error = Some(t.text("initial-settings-error-no-league", None));
-                    }
-                }
-            });
         });
-        ui.add_space(32.0);
+        ui.add_space(24.0);
         action
     }
 
-    fn left_column(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Option<String> {
-        menu::panel().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            self.leagues(ui, t, files)
-        }).inner
+    /// The national leagues (`JG`) in a panel `height` tall; the country code of a league to
+    /// edit in the Editor.
+    fn leagues_panel(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, height: f32) -> Option<String> {
+        let frame = menu::panel();
+        let inner = height - frame.total_margin().sum().y;
+        frame
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_height(inner);
+                self.leagues(ui, t, files)
+            })
+            .inner
     }
 
-    /// The state leagues, the international competitions and the career's rules. Not in the
-    /// original's layout: the competitions in one panel, and each rule on a row with its
-    /// explanation on the mouse.
+    /// The competitions and the career's rules, one panel each. True to edit the state leagues.
     fn right_column(&mut self, ui: &mut egui::Ui, t: &Translator) -> bool {
-        let conf_states = menu::panel().show(ui, |ui| {
+        let mut edit_states = false;
+        menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            self.states(ui, t)
-        }).inner;
-        if self.prefs_open {
-            let mut open = self.prefs_open;
-            let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
-            motion::dialog(ui.ctx(), "intl-prefs", &mut open, egui::vec2(460.0, 220.0), frame, |ui, open| {
-                ui.label(RichText::new(t.text("initial-settings-prefs-title", None)).font(theme::bold(16.0)).color(Color32::WHITE));
-                ui.add_space(12.0);
-                labelled_check(ui, t, &t.text("initial-settings-prefs-default-groups", None), &mut self.options.default_international_groups, true);
-                ui.add_space(8.0);
-                labelled_check(ui, t, &t.text("initial-settings-prefs-real-cup", None), &mut self.options.use_real_cup_groups, true);
-                ui.add_space(16.0);
-                if controls::button(ui, &t.text("initial-settings-prefs-close", None), controls::Kind::Primary, true).clicked() {
-                    *open = false;
-                }
+            menu::panel_title(ui, &t.text("initial-settings-section-competitions", None), |ui| {
+                let button = controls::compact_button(ui, &t.text("initial-settings-edit-states", None), controls::Kind::Secondary, true);
+                edit_states = button.on_hover_text(t.text("initial-settings-edit-states-tip", None)).clicked();
             });
-            self.prefs_open = open;
-        }
+            let o = &mut self.options;
+            option_row(ui, &t.text("initial-settings-checkbox-play-states", None), &mut o.plays_state);
+            option_row(ui, &t.text("initial-settings-checkbox-play-regionals", None), &mut o.plays_regionals);
+            option_row(ui, &t.text("initial-settings-checkbox-club-cups", None), &mut o.plays_international_clubs);
+            let on = o.plays_international_clubs;
+            sub_option(ui, &t.text("initial-settings-prefs-default-groups", None), &mut o.default_international_groups, on);
+            option_row(ui, &t.text("initial-settings-checkbox-national-teams", None), &mut o.plays_all_national_teams);
+            let on = o.plays_all_national_teams;
+            sub_option(ui, &t.text("initial-settings-prefs-real-cup", None), &mut o.use_real_cup_groups, on);
+        });
         ui.add_space(12.0);
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
             menu::panel_title(ui, &t.text("initial-settings-section-rules", None), |_| {});
             let salary = [t.text("initial-settings-radio-monthly", None), t.text("initial-settings-radio-weekly", None)];
-            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-salary", None), &t.text("initial-settings-salary-tip", None), &salary, if self.options.monthly_salary { 0 } else { 1 }) {
+            let strength = [t.text("initial-settings-radio-individual", None), t.text("initial-settings-radio-classic", None)];
+            let coach = [t.text("initial-settings-auto-coach-allowed", None), t.text("initial-settings-auto-coach-off", None)];
+            let years: Vec<String> = START_YEARS.iter().map(|y| y.to_string()).collect();
+            // every row's choices as wide, so they line up
+            let width = [&salary[..], &strength[..], &coach[..], &years[..]].iter().map(|c| controls::segment_width(ui, c)).fold(0.0, f32::max);
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-salary", None), &t.text("initial-settings-salary-tip", None), &salary, if self.options.monthly_salary { 0 } else { 1 }, width) {
                 self.options.monthly_salary = i == 0;
             }
             rule_divider(ui);
-            let strength = [t.text("initial-settings-radio-individual", None), t.text("initial-settings-radio-classic", None)];
-            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-strength", None), &t.text("initial-settings-strength-tip", None), &strength, if self.options.individual_skills { 0 } else { 1 }) {
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-strength", None), &t.text("initial-settings-strength-tip", None), &strength, if self.options.individual_skills { 0 } else { 1 }, width) {
                 self.options.individual_skills = i == 0;
             }
             rule_divider(ui);
-            let coach = [t.text("initial-settings-auto-coach-allowed", None), t.text("initial-settings-auto-coach-off", None)];
-            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-auto-coach", None), &t.text("initial-settings-auto-coach-tip", None), &coach, if self.options.auto_coach_allowed { 0 } else { 1 }) {
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-auto-coach", None), &t.text("initial-settings-auto-coach-tip", None), &coach, if self.options.auto_coach_allowed { 0 } else { 1 }, width) {
                 self.options.auto_coach_allowed = i == 0;
             }
             rule_divider(ui);
-            let years: Vec<String> = START_YEARS.iter().map(|y| y.to_string()).collect();
-            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-start-season", None), &t.text("initial-settings-start-season-tip", None), &years, self.year) {
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-start-season", None), &t.text("initial-settings-start-season-tip", None), &years, self.year, width) {
                 self.year = i;
             }
         });
-        conf_states
+        edit_states
     }
 
-    /// The national leagues (`JG`): play, country, teams.
+    /// The national leagues (`JG`): play, country, teams, and a pencil to edit one in the
+    /// Editor (the original's "configurar", for the league selected).
     fn leagues(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Option<String> {
-        let mut all = false;
-        let mut configure = false;
+        let mut toggle_all = false;
+        let available = |ng: &NewGame, l: &brasfoot_simulation::new_game::LeagueChoice| !ng.unported_format(l.country);
+        let all_on = self.new_game.leagues.iter().filter(|l| available(&self.new_game, l)).all(|l| l.selected);
         menu::panel_title(ui, &t.text("initial-settings-section-leagues", None), |ui| {
-            configure = controls::button(ui, &t.text("initial-settings-button-configure", None), controls::Kind::Secondary, true).clicked();
-            // f.bi(): every league
-            all = controls::button(ui, &t.text("initial-settings-select-all", None), controls::Kind::Secondary, true).clicked();
+            // f.bi(): every league, or none
+            let key = if all_on { "initial-settings-select-none" } else { "initial-settings-select-all" };
+            toggle_all = controls::compact_button(ui, &t.text(key, None), controls::Kind::Secondary, true).clicked();
         });
-        if configure {
-            let country_id = self.row.and_then(|r| self.new_game.leagues.get(r)).map_or(29, |l| l.country);
-            let code = brasfoot_datapack::codes::country_code(country_id).unwrap_or("BRA").to_owned();
-            return Some(code);
-        }
-        if all {
+        if toggle_all {
             for i in 0..self.new_game.leagues.len() {
-                let country = self.new_game.leagues[i].country;
-                self.new_game.leagues[i].selected = !self.new_game.unported_format(country);
+                let on = !all_on && available(&self.new_game, &self.new_game.leagues[i]);
+                self.new_game.leagues[i].selected = on;
             }
             self.error = None;
         }
         let chosen = self.new_game.leagues.iter().filter(|l| l.selected).count();
         ui.label(RichText::new(t.text("initial-settings-leagues-chosen", Some(&args([("count", chosen)])))).size(12.0).color(theme::MUTED));
         ui.add_space(6.0);
-        egui::ScrollArea::vertical().id_salt("leagues").max_height(380.0).auto_shrink([false, false]).show(ui, |ui| {
+        let mut edit = None;
+        egui::ScrollArea::vertical().id_salt("leagues").max_height(ui.available_height()).auto_shrink([false, false]).show(ui, |ui| {
             for i in 0..self.new_game.leagues.len() {
                 let l = &self.new_game.leagues[i];
                 let (country, teams, selected) = (l.country, l.teams, l.selected);
-                let available = !self.new_game.unported_format(country);
-                let row_rect = ui.available_rect_before_wrap();
-                let row_rect = egui::Rect::from_min_size(row_rect.min, egui::vec2(row_rect.width(), 32.0));
-                let row = ui.interact(row_rect, ui.auto_id_with(("league", i)), egui::Sense::click());
-                let fill = if self.row == Some(i) {
-                    theme::SELECTION
-                } else if row.hovered() {
-                    theme::HOVER
-                } else {
-                    Color32::TRANSPARENT
-                };
-                ui.painter().rect_filled(row_rect, 6.0, fill);
+                let on = available(&self.new_game, l);
+                let row_rect = egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), 32.0));
+                let row = ui.interact(row_rect, ui.auto_id_with(("league", i)), if on { egui::Sense::click() } else { egui::Sense::hover() });
+                if row.hovered() {
+                    ui.painter().rect_filled(row_rect, 6.0, theme::HOVER);
+                }
                 let mut toggled = false;
-                ui.scope_builder(egui::UiBuilder::new().max_rect(row_rect), |ui| {
+                let mut pencil = false;
+                ui.scope_builder(egui::UiBuilder::new().max_rect(row_rect.shrink2(egui::vec2(8.0, 0.0))), |ui| {
                     ui.horizontal_centered(|ui| {
-                        ui.add_space(8.0);
-                        toggled = menu::check(ui, selected, available).clicked();
+                        toggled = menu::check(ui, selected, on).clicked();
                         ui.add_space(8.0);
                         flag(ui, files, country, 18.0);
                         ui.add_space(2.0);
-                        ui.label(RichText::new(country_name(t, country)).size(13.0).color(if available { theme::TEXT } else { theme::MUTED }));
+                        ui.label(RichText::new(country_name(t, country)).size(13.0).color(if on { theme::TEXT } else { theme::MUTED }));
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_space(12.0);
+                            if on {
+                                let tip = t.text("initial-settings-edit-league", Some(&args([("country", country_name(t, country))])));
+                                pencil = edit_icon(ui, row.hovered()).on_hover_text(tip).clicked();
+                                ui.add_space(6.0);
+                            }
                             let teams = t.text("initial-settings-teams-count", Some(&args([("count", teams)])));
                             ui.label(RichText::new(teams).size(12.0).color(theme::MUTED));
                         });
                     });
                 });
                 ui.allocate_rect(row_rect, egui::Sense::hover());
-                if !available {
+                if !on {
                     row.on_hover_text(t.text("initial-settings-league-not-ported", None));
                     continue;
                 }
-                if toggled || row.clicked() {
+                if pencil {
+                    edit = brasfoot_datapack::codes::country_code(country).map(str::to_owned);
+                } else if toggled || row.clicked() {
                     self.new_game.leagues[i].selected = !selected;
-                    self.row = Some(i);
                     self.error = None;
                 }
             }
         });
-        None
-    }
-
-    /// The state leagues (`Mz`), the regionals and the international competitions, in one panel.
-    fn states(&mut self, ui: &mut egui::Ui, t: &Translator) -> bool {
-        let mut configure = false;
-        menu::panel_title(ui, &t.text("initial-settings-section-competitions", None), |ui| {
-            if controls::button(ui, &t.text("initial-settings-button-preferences", None), controls::Kind::Secondary, true).clicked() {
-                self.prefs_open = true;
-            }
-            ui.add_space(6.0);
-            configure = controls::button(ui, &t.text("initial-settings-button-states", None), controls::Kind::Secondary, true).clicked();
-        });
-        menu::field_label(ui, &t.text("initial-settings-section-states", None));
-        // the states in two columns
-        let half = STATES.div_ceil(2);
-        egui::ScrollArea::vertical().id_salt("states").max_height(104.0).auto_shrink([false, false]).show(ui, |ui| {
-            for row in 0..half {
-                let row_rect = ui.available_rect_before_wrap();
-                let row_rect = egui::Rect::from_min_size(row_rect.min, egui::vec2(row_rect.width(), 24.0));
-                if row % 2 == 1 {
-                    ui.painter().rect_filled(row_rect, 4.0, theme::ROW_ALT);
-                }
-                let width = row_rect.width() / 2.0;
-                for column in 0..2 {
-                    let state = row + column * half;
-                    if state >= STATES {
-                        continue;
-                    }
-                    let cell = egui::Rect::from_min_size(row_rect.min + egui::vec2(column as f32 * width, 0.0), egui::vec2(width, 24.0));
-                    let p = ui.painter();
-                    p.text(egui::pos2(cell.left() + 8.0, cell.center().y), egui::Align2::LEFT_CENTER, t.text(&format!("state-{state}"), None), theme::regular(12.0), theme::TEXT);
-                    let teams = t.text("initial-settings-teams-count", Some(&args([("count", self.new_game.state_counts[state])])));
-                    p.text(egui::pos2(cell.right() - 12.0, cell.center().y), egui::Align2::RIGHT_CENTER, teams, theme::regular(11.0), theme::MUTED);
-                }
-                ui.allocate_rect(row_rect, egui::Sense::hover());
-            }
-        });
-        ui.add_space(10.0);
-        ui.columns(2, |cols| {
-            labelled_check(&mut cols[0], t, &t.text("initial-settings-checkbox-play-states", None), &mut self.options.plays_state, true);
-            cols[0].add_space(6.0);
-            labelled_check(&mut cols[0], t, &t.text("initial-settings-checkbox-play-regionals", None), &mut self.options.plays_regionals, true);
-            labelled_check(&mut cols[1], t, &t.text("initial-settings-checkbox-club-cups", None), &mut self.options.plays_international_clubs, true);
-            cols[1].add_space(6.0);
-            labelled_check(&mut cols[1], t, &t.text("initial-settings-checkbox-national-teams", None), &mut self.options.plays_all_national_teams, true);
-        });
-        configure
+        edit
     }
 }
 
-/// Not in the original: a rule of the career on one row: its name with an info mark that
-/// explains it on the mouse, the choices on the right. The index clicked.
-fn rule_row(ui: &mut egui::Ui, label: &str, tip: &str, choices: &[String], selected: usize) -> Option<usize> {
-    let mut clicked = None;
+/// Not in the original: a competition to play, on its own row.
+fn option_row(ui: &mut egui::Ui, text: &str, value: &mut bool) {
+    ui.add_space(4.0);
+    menu::check_row(ui, value, text, true);
+    ui.add_space(4.0);
+}
+
+/// Not in the original, which has them in a window ("Preferências"): an option of the
+/// competition above, indented under it, off while the competition is not played.
+fn sub_option(ui: &mut egui::Ui, text: &str, value: &mut bool, enabled: bool) {
     ui.horizontal(|ui| {
-        ui.set_min_height(34.0);
+        ui.add_space(26.0);
+        let r = menu::check(ui, *value, enabled);
+        ui.add_space(4.0);
+        let color = if enabled { theme::MUTED } else { theme::MUTED.gamma_multiply(0.6) };
+        let label = ui.add(egui::Label::new(RichText::new(text).size(12.0).color(color)).sense(if enabled { egui::Sense::click() } else { egui::Sense::hover() }));
+        if enabled && (r.clicked() || label.clicked()) {
+            *value = !*value;
+        }
+    });
+    ui.add_space(4.0);
+}
+
+/// A pencil to open a league in the Editor: faint, lit on its row or under the mouse.
+fn edit_icon(ui: &mut egui::Ui, row_hovered: bool) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(24.0, 24.0), egui::Sense::click());
+    let hot = response.hovered();
+    if hot {
+        ui.painter().rect_filled(rect, 6.0, theme::CARD_HOVER);
+    }
+    let color = if hot { theme::TEXT } else if row_hovered { theme::MUTED } else { theme::GRID };
+    widgets::paint_icon(ui.painter(), rect.shrink(5.0), glyphs::EDIT, color);
+    response.on_hover_cursor(egui::CursorIcon::PointingHand)
+}
+
+/// Not in the original: a rule of the career on one row: its name with an info mark that
+/// explains it on the mouse, the choices on the right, each `width` wide. The index clicked.
+fn rule_row(ui: &mut egui::Ui, label: &str, tip: &str, choices: &[String], selected: usize, width: f32) -> Option<usize> {
+    let mut clicked = None;
+    let row = ui.available_width();
+    ui.allocate_ui_with_layout(egui::vec2(row, 36.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_size(egui::vec2(row, 36.0));
         let name = ui.add(egui::Label::new(RichText::new(label).font(theme::bold(13.0)).color(theme::TEXT)).sense(egui::Sense::hover()));
         ui.add_space(2.0);
         let info = widgets::icon_glyph(ui, glyphs::INFO, 14.0, theme::MUTED);
@@ -532,9 +552,9 @@ fn rule_row(ui: &mut egui::Ui, label: &str, tip: &str, choices: &[String], selec
         }
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // the choices from the right edge, in their order
-            let width = controls::segmented_width(ui, choices);
-            ui.allocate_ui_with_layout(egui::vec2(width, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                clicked = controls::segmented(ui, choices, selected);
+            let total = width * choices.len() as f32 + 4.0 * (choices.len() as f32 - 1.0);
+            ui.allocate_ui_with_layout(egui::vec2(total, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                clicked = controls::segmented_at(ui, choices, selected, width);
             });
         });
     });
@@ -627,31 +647,29 @@ impl CoachStep {
     /// then the division, then the club or a random one of it, on the left; the coach and the
     /// club taken on the right.
     fn show(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Option<Career> {
-        let mut start = false;
+        let start;
         menu::header(ui, t, &t.text("add-human-coach-title", None), &t.text("add-human-coach-subtitle", None), false);
-        let wide = ui.available_width() >= 900.0;
-        let right_width = if wide { 360.0 } else { ui.available_width() };
-        let left_width = if wide { ui.available_width() - right_width - 16.0 } else { ui.available_width() };
-        // the page scrolls: the room is the window's, less the header
-        let height = (ui.ctx().content_rect().height() - 190.0).max(420.0);
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(left_width);
-                self.club_steps(ui, t, files, height);
-            });
-            if wide {
-                ui.add_space(16.0);
-                ui.vertical(|ui| {
-                    ui.set_width(right_width);
-                    start = self.coach_panel(ui, t, files);
-                });
-            }
-        });
-        if !wide {
-            ui.add_space(12.0);
-            start = self.coach_panel(ui, t, files);
+        let full = ui.available_width();
+        let gap = 16.0;
+        // the window's room less the header, but no taller than a big division needs: on a large
+        // screen the panels do not stretch over empty space
+        let height = (ui.ctx().content_rect().height() - 150.0).clamp(440.0, 640.0);
+        if full >= 900.0 {
+            // two columns as tall: the clubs on the left; the coach and the start on the right,
+            // the start's bottom on the clubs' panel's bottom
+            let right_width = 340.0;
+            let left_width = full - gap - right_width;
+            let top = ui.cursor().min;
+            let left = egui::Rect::from_min_size(top, egui::vec2(left_width, height));
+            ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| self.club_steps(ui, t, files, height));
+            let right = egui::Rect::from_min_size(egui::pos2(top.x + left_width + gap, top.y), egui::vec2(right_width, height));
+            start = ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| self.coach_panel(ui, t, files, Some(height))).inner;
+        } else {
+            self.club_steps(ui, t, files, height);
+            ui.add_space(gap);
+            start = self.coach_panel(ui, t, files, None);
         }
-        ui.add_space(32.0);
+        ui.add_space(24.0);
         if start {
             let mut career = std::mem::replace(&mut self.career, Career::empty());
             if self.friendly_tournament {
@@ -671,9 +689,11 @@ impl CoachStep {
 
     /// The country, the division and the club, each a step.
     fn club_steps(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, height: f32) {
-        menu::panel().show(ui, |ui| {
+        let frame = menu::panel();
+        let inner = height - frame.total_margin().sum().y;
+        frame.show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.set_min_height(height);
+            ui.set_height(inner);
             // 1. the country
             step_title(ui, 1, &t.text("add-human-coach-label-country", None));
             let countries = self.league_countries();
@@ -715,8 +735,7 @@ impl CoachStep {
             step_title(ui, 3, &t.text("add-human-coach-label-team-step", None));
             let clubs = self.divisions.get(self.division).cloned().unwrap_or_default();
             let mut picked: Option<Option<ClubId>> = None;
-            let room = (height - 190.0).max(160.0);
-            egui::ScrollArea::vertical().id_salt("coach-clubs").auto_shrink([false, false]).max_height(room).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("coach-clubs").auto_shrink([false, false]).max_height(ui.available_height()).show(ui, |ui| {
                 // as many columns as fit, the cards stretched to the edge
                 let gap = 8.0;
                 let full = ui.available_width() - 2.0;
@@ -757,8 +776,10 @@ impl CoachStep {
     }
 
     /// The coach's name and nationality, the club taken and the start. True to start.
-    fn coach_panel(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> bool {
+    /// With `height`, the start at the bottom of a column that tall.
+    fn coach_panel(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, height: Option<f32>) -> bool {
         let mut start = false;
+        let top = ui.cursor().min.y;
         // the club taken
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -823,11 +844,15 @@ impl CoachStep {
         ui.add_space(12.0);
         if let Some(e) = &self.error {
             menu::error(ui, e);
-            ui.add_space(6.0);
         }
-        // a row of its own: the button right under the panels
-        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if controls::button(ui, &t.text("add-human-coach-button-start", None), controls::Kind::Primary, true).clicked() {
+        if let Some(height) = height {
+            let used = ui.cursor().min.y - top;
+            ui.add_space((height - used - 32.0).max(0.0));
+        }
+        // the whole column's width, under the panels
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            let width = ui.available_width();
+            if controls::sized_button(ui, &t.text("add-human-coach-button-start", None), controls::Kind::Primary, true, width).clicked() {
                 // bV.oq(), then bV.pl() (the friendly tournament of a.jH) or bV.AB()
                 match self.validate(t) {
                     None => {

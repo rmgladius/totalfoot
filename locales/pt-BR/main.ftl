@@ -120,15 +120,15 @@ tables-tab-international = Internacional
 tables-tab-national-teams = Seleções
 
 # Start screen
-start-subtitle = Escolha uma carreira para continuar ou importe um save do Brasfoot
+start-subtitle = Escolha uma carreira para continuar ou importe um save do Brasfoot original
 start-own-careers = Suas carreiras
-start-no-careers = Nenhuma carreira ainda. Comece um jogo novo ou importe um save do Brasfoot abaixo.
+start-no-careers = Nenhuma carreira ainda. Comece um jogo novo ou importe um save do Brasfoot original abaixo.
 start-career-detail = { $coach } · { $season }ª temporada · { $date }
-start-import = Importar save do Brasfoot
+start-import = Importar save do Brasfoot original
 start-import-hint = Saves em { $folder }/sav. O original não é alterado: a carreira vira um save novo deste app.
 start-open-file = Abrir outro arquivo
 start-open-file-hint = Caminho de um arquivo .s22 ou .bfn
-start-import-detail = Save do Brasfoot, vira uma carreira nova
+start-import-detail = Save do Brasfoot original, vira uma carreira nova
 start-open = Abrir
 start-error-read = Não foi possível abrir: { $reason }
 start-backup = Cópia de segurança
@@ -1275,8 +1275,6 @@ human-coaches-name-missing = Digite um nome para o técnico.
 human-coaches-hired = Técnico { $name } contratado com sucesso!
 
 # Opening and Support
-opening-support = Suporte e comunidade
-opening-support-detail = Relatos de bugs e sugestões
 
 
 ## Kick-off slots of the matches (not in the game: the screens spread a round's matches)

@@ -577,7 +577,7 @@ impl EditorScreen {
                         egui::TextEdit::singleline(&mut self.club_form.coach_name)
                             .desired_width((ui.available_width() - 56.0).max(40.0)),
                     );
-                    if controls::stepper(ui, "🎲", true)
+                    if controls::stepper(ui, crate::glyphs::DICE, true)
                         .on_hover_text(t.text("editor-draw-random-name", None))
                         .clicked()
                     {
@@ -1011,7 +1011,7 @@ impl EditorScreen {
                                         theme::MUTED.gamma_multiply(0.4)
                                     };
                                     if ui
-                                        .add(egui::Button::new(RichText::new("✪").font(theme::bold(14.0)).color(wc_col)).frame(false))
+                                        .add(egui::Button::new(RichText::new(crate::glyphs::WORLD_CLASS).font(theme::icon_font(14.0)).color(wc_col)).frame(false))
                                         .on_hover_text(t.text("editor-col-world-class", None))
                                         .clicked()
                                     {
@@ -1057,14 +1057,14 @@ impl EditorScreen {
                                         edit_idx = Some(i);
                                     }
                                     if ui
-                                        .small_button("⇄")
+                                        .small_button(crate::glyphs::SWAP)
                                         .on_hover_text(t.text("editor-player-transfer", None))
                                         .clicked()
                                     {
                                         transfer_idx = Some(i);
                                     }
                                     if ui
-                                        .small_button("🗑")
+                                        .small_button(crate::glyphs::TRASH)
                                         .on_hover_text(t.text("editor-player-delete", None))
                                         .clicked()
                                     {

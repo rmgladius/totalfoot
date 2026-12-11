@@ -104,9 +104,7 @@ fn muted(ui: &mut egui::Ui, text: impl Into<String>) {
 }
 
 fn tag(ui: &mut egui::Ui, text: &str, color: egui::Color32) {
-    egui::Frame::new().fill(color.gamma_multiply(0.18)).corner_radius(4).inner_margin(egui::Margin::symmetric(6, 1)).show(ui, |ui| {
-        ui.label(RichText::new(text).font(theme::bold(10.0)).color(color));
-    });
+    menu::tag(ui, text, color, 10.0);
 }
 
 impl PatchesScreen {
@@ -161,11 +159,11 @@ impl PatchesScreen {
         let location = &source.location;
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                let mut enabled = source.enabled;
-                if ui.checkbox(&mut enabled, "").on_hover_text(t.text("patches-enabled", None)).changed() {
-                    library.set_enabled(location, enabled);
+            menu::bar(ui, 32.0, |ui| {
+                if menu::check(ui, source.enabled, true).on_hover_text(t.text("patches-enabled", None)).clicked() {
+                    library.set_enabled(location, !source.enabled);
                 }
+                ui.add_space(4.0);
                 let name = source.installed.as_ref().map(|i| i.manifest.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| location.label());
                 ui.label(RichText::new(name).font(theme::bold(15.0)));
                 if location.is_official() {
@@ -214,7 +212,7 @@ impl PatchesScreen {
         }
         if location.is_local() {
             let mut open = false;
-            ui.horizontal(|ui| {
+            menu::bar(ui, 32.0, |ui| {
                 muted(ui, t.text("patches-local-live", None));
                 if controls::button(ui, &t.text("patches-open-editor", None), controls::Kind::Secondary, true).clicked() {
                     open = true;
@@ -242,7 +240,7 @@ impl PatchesScreen {
             }
             return false;
         }
-        ui.horizontal(|ui| {
+        menu::bar(ui, 32.0, |ui| {
             if let Some(Err(e)) = &result {
                 ui.label(RichText::new(error_text(t, e)).font(theme::regular(12.0)).color(theme::BAD));
                 if controls::button(ui, &t.text("patches-retry", None), controls::Kind::Secondary, true).clicked() {
@@ -290,7 +288,7 @@ impl PatchesScreen {
             ui.set_width(ui.available_width());
             menu::field_label(ui, &t.text("patches-add-github", None));
             ui.horizontal(|ui| {
-                let edit = egui::TextEdit::singleline(&mut self.github).hint_text(t.text("patches-add-github-hint", None)).desired_width(ui.available_width() - 110.0);
+                let edit = egui::TextEdit::singleline(&mut self.github).hint_text(t.text("patches-add-github-hint", None)).desired_width(ui.available_width() - 126.0);
                 let response = ui.add(edit);
                 let submitted = response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                 if controls::button(ui, &t.text("patches-add-button", None), controls::Kind::Primary, !self.github.trim().is_empty()).clicked() || submitted {
@@ -373,7 +371,7 @@ impl PatchesScreen {
             if loaded.issues.is_empty() {
                 return;
             }
-            ui.horizontal(|ui| {
+            menu::bar(ui, 32.0, |ui| {
                 let color = if errors > 0 { theme::BAD } else { theme::MUTED };
                 ui.label(RichText::new(t.text("patches-issues", Some(&args([("errors", errors), ("warnings", warnings)])))).font(theme::regular(12.0)).color(color));
                 let toggle = if self.show_issues { "patches-hide-issues" } else { "patches-show-issues" };

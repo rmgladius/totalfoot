@@ -14,7 +14,6 @@ use crate::career::{Career, CareerError, own_saves};
 use crate::format;
 use crate::game_files::GameFiles;
 use crate::screens::menu::{self, Glyph};
-use crate::theme;
 
 pub struct OpeningScreen {
     /// This app's latest career, read once when the screen opens.
@@ -43,11 +42,12 @@ impl OpeningScreen {
 
     pub fn show(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Navigation {
         let mut navigation = Navigation::Stay;
-        menu::page(ui, 460.0, |ui| {
-            let top = (ui.available_height() - 580.0).max(0.0) / 2.0;
-            ui.add_space(top.max(32.0));
+        menu::page(ui, 420.0, |ui| {
+            // the menu in the middle of the window; on a small one it starts near the top
+            let top = (ui.available_height() - 520.0).max(0.0) / 2.0;
+            ui.add_space(top.max(20.0));
             menu::brand(ui, t, Some(&t.text("opening-subtitle", None)));
-            ui.add_space(28.0);
+            ui.add_space(20.0);
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let asked = crate::screens::updates::banner(ui, t);
@@ -84,9 +84,6 @@ impl OpeningScreen {
             if menu::row(ui, Glyph::Layers, &t.text("opening-patches", None), &t.text("opening-patches-detail", None), false, true).clicked() {
                 navigation = Navigation::Patches;
             }
-            if menu::row(ui, Glyph::Help, &t.text("opening-support", None), &t.text("opening-support-detail", None), false, true).clicked() {
-                navigation = Navigation::Support;
-            }
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let detail = t.text("opening-updates-detail", Some(&args([("version", env!("CARGO_PKG_VERSION").to_owned())])));
@@ -98,11 +95,7 @@ impl OpeningScreen {
             if menu::row(ui, Glyph::Power, &t.text("opening-exit", None), "", false, true).clicked() {
                 navigation = Navigation::Exit;
             }
-            ui.add_space(20.0);
-            ui.vertical_centered(|ui| {
-                let version = t.text("opening-version", Some(&args([("version", env!("CARGO_PKG_VERSION").to_owned())])));
-                ui.label(egui::RichText::new(version).font(theme::regular(11.0)).color(theme::MUTED));
-            });
+            ui.add_space(16.0);
         });
         #[cfg(not(target_arch = "wasm32"))]
         if crate::screens::updates::window(&ui.ctx().clone(), t, &mut self.updates_open) {

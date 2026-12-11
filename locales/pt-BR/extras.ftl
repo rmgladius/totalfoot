@@ -276,7 +276,7 @@ patch-notes-more = As notas das próximas versões chegam junto com a atualizaç
 patch-notes-1-0-0 =
     Primeira versão do TotalFoot
     • Novo nome, novo escudo e atualizações vindas do repositório do TotalFoot.
-    • Banco de times próprio, copiado do banco do Brasfoot Next (CC BY-SA 4.0).
+    • Banco de times próprio, com licença CC BY-SA 4.0.
 
     Carreira
     • Escolha do time em três passos: país, divisão e time, ou um time aleatório da divisão.

@@ -23,6 +23,9 @@ pub const TEXT: Color32 = Color32::from_rgb(0xdc, 0xe2, 0xec);
 pub const MUTED: Color32 = Color32::from_rgb(0x8e, 0x9a, 0xb3);
 /// `Visual.DESTAQUE`
 pub const ACCENT: Color32 = Color32::from_rgb(0x3b, 0x82, 0xf6);
+/// The accent under the mouse, and pressed.
+pub const ACCENT_HOVER: Color32 = Color32::from_rgb(0x52, 0x93, 0xf8);
+pub const ACCENT_DOWN: Color32 = Color32::from_rgb(0x2f, 0x6f, 0xd6);
 /// `Visual.SELECAO`
 pub const SELECTION: Color32 = Color32::from_rgb(0x27, 0x4a, 0x86);
 /// The grid lines of the table headers.
@@ -118,6 +121,10 @@ pub fn apply(ctx: &egui::Context) {
     v.widgets.hovered.weak_bg_fill = PANEL_HIGH;
     v.widgets.active.bg_fill = SELECTION;
     v.widgets.active.weak_bg_fill = SELECTION;
+    // no outline on the mouse: egui takes the outline's width from the inside of a button, so
+    // an outline only on hover moved its text and changed its size
+    v.widgets.hovered.bg_stroke = Stroke::NONE;
+    v.widgets.active.bg_stroke = Stroke::NONE;
     let radius = CornerRadius::same(3);
     v.widgets.inactive.corner_radius = radius;
     v.widgets.hovered.corner_radius = radius;

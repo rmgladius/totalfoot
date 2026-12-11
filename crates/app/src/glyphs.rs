@@ -1,6 +1,16 @@
 //! The icons of the app: Phosphor (https://phosphoricons.com, MIT, `assets/fonts/Phosphor-Fill.ttf`),
 //! drawn as text in the `icons` font family. Each constant is one glyph, named for what it means here.
 
+/// Phosphor `dice-five`
+pub const DICE: &str = "\u{E1EE}";
+/// Phosphor `trash`
+pub const TRASH: &str = "\u{E4A6}";
+/// Phosphor `arrows-left-right`
+pub const SWAP: &str = "\u{E0A0}";
+/// Phosphor `crown`: a world-class player (the original's ✪, a glyph the app's fonts lack)
+pub const WORLD_CLASS: &str = "\u{E614}";
+/// Phosphor `pencil-simple`
+pub const EDIT: &str = "\u{E3B4}";
 /// Phosphor `calendar-dots`
 pub const CALENDAR: &str = "\u{E7B4}";
 /// Phosphor `barbell`

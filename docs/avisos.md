@@ -4,7 +4,7 @@ O app mostra avisos no canto inferior direito, por cima de qualquer tela (`crate
 
 ## De onde vêm
 
-- **Do próprio app**: qualquer parte do código chama `notices::push(Notice::new(...))`, de qualquer thread. Exemplos: os contratos terminando (`eg.qr()`), "Copiado" na tela de Suporte.
+- **Do próprio app**: qualquer parte do código chama `notices::push(Notice::new(...))`, de qualquer thread. Exemplo: os contratos terminando (`eg.qr()`).
 - **Do feed**: ao abrir, o app lê `notices.json` na branch `main` do repositório (`https://raw.githubusercontent.com/rmgladius/totalfoot/main/notices.json`). Serve para anunciar algo sem lançar versão nova: basta editar o arquivo e dar push na `main`. Sem internet, ou com o arquivo quebrado, nada aparece e nada quebra.
 
 Um aviso com `id` aparece **uma vez por instalação**: ao fechar ou clicar no botão, o id fica guardado (`<pasta de dados>/notices.json` no desktop, `localStorage` no navegador). Para mostrar de novo, use outro `id`.

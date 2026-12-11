@@ -27,7 +27,6 @@ use crate::screens::new_game::NewGameScreen;
 use crate::screens::opening::OpeningScreen;
 use crate::screens::patches::PatchesScreen;
 use crate::screens::start::StartScreen;
-use crate::screens::support::SupportScreen;
 
 pub struct App {
     pub t: Translator,
@@ -36,12 +35,25 @@ pub struct App {
     frames: u32,
     /// `BF_FPS`: since when, frames, CPU seconds.
     fps: (f64, u32, f32),
+    /// Not in the original: the new game's settings while the Editor, opened from them, is on
+    /// screen. Its Back and "Voltar ao Novo jogo" bring them back as they were.
+    paused_new_game: Option<NewGameScreen>,
 }
 
 impl App {
+    /// The Editor on a league of the new game's settings, which wait for it.
+    fn open_editor_from_new_game(&mut self, mut editor: EditorScreen) {
+        let previous = std::mem::replace(&mut self.state, State::Opening(OpeningScreen::new()));
+        if let State::NewGame(screen) = previous {
+            self.paused_new_game = Some(screen);
+            editor.from_new_game = true;
+        }
+        self.state = State::Editor(Box::new(editor));
+    }
+
     /// The app already in a career.
     pub fn with_career(t: Translator, files: GameFiles, career: Career) -> Self {
-        App { t, files, state: State::Career(Box::new(CareerScreen::new(career))), frames: 0, fps: (0.0, 0, 0.0) }
+        App { t, files, state: State::Career(Box::new(CareerScreen::new(career))), frames: 0, fps: (0.0, 0, 0.0), paused_new_game: None }
     }
 
     /// The career on screen, if any.
@@ -64,7 +76,6 @@ impl App {
             Ok("new") => state = State::NewGame(NewGameScreen::new(&files)),
             Ok("patches") => state = State::Patches(PatchesScreen::new()),
             Ok("editor") => state = State::Editor(Box::new(EditorScreen::new(&files))),
-            Ok("support") => state = State::Support(SupportScreen::new()),
             #[cfg(not(target_arch = "wasm32"))]
             Ok("updates") => state = State::Opening(OpeningScreen::with_updates_open()),
             _ => {}
@@ -212,7 +223,7 @@ impl App {
                 state = State::Career(Box::new(screen));
             }
         }
-        App { t, files, state, frames: 0, fps: (0.0, 0, 0.0) }
+        App { t, files, state, frames: 0, fps: (0.0, 0, 0.0), paused_new_game: None }
     }
 }
 
@@ -242,7 +253,6 @@ pub enum State {
     SavedGame(StartScreen),
     Patches(PatchesScreen),
     Editor(Box<EditorScreen>),
-    Support(SupportScreen),
     Career(Box<CareerScreen>),
 }
 
@@ -256,7 +266,6 @@ pub enum Navigation {
     Editor,
     EditorNationalLeague(String),
     EditorStateLeague(String),
-    Support,
     OpenCareer(Career),
     CloseCareer,
     Exit,
@@ -290,7 +299,6 @@ impl App {
             State::SavedGame(screen) => screen.show(ui, &self.t, &self.files),
             State::Patches(screen) => screen.show(ui, &self.t, &self.files),
             State::Editor(screen) => screen.show(ui, &self.t, &self.files),
-            State::Support(screen) => screen.show(ui, &self.t),
             State::Career(screen) => screen.show(ui, &self.t, &self.files),
         };
         notices::show(ui.ctx(), &self.t);
@@ -322,20 +330,35 @@ impl App {
         if self.frames < 40 {
             ui.ctx().request_repaint();
         }
+        // the settings kept for the Editor only while going to it or coming back from it
+        if !matches!(navigation, Navigation::Stay | Navigation::NewGame | Navigation::EditorNationalLeague(_) | Navigation::EditorStateLeague(_)) {
+            self.paused_new_game = None;
+        }
         match navigation {
             Navigation::Stay => {}
             Navigation::Opening => self.state = State::Opening(OpeningScreen::new()),
-            Navigation::NewGame => self.state = State::NewGame(NewGameScreen::new(&self.files)),
+            Navigation::NewGame => {
+                let screen = match self.paused_new_game.take() {
+                    Some(mut paused) => {
+                        // the Editor may have changed the leagues: read them again, the choices kept
+                        paused.reload();
+                        paused
+                    }
+                    None => NewGameScreen::new(&self.files),
+                };
+                self.state = State::NewGame(screen);
+            }
             Navigation::SavedGame => self.state = State::SavedGame(StartScreen::new(&self.files)),
             Navigation::Patches => self.state = State::Patches(PatchesScreen::new()),
             Navigation::Editor => self.state = State::Editor(Box::new(EditorScreen::new(&self.files))),
             Navigation::EditorNationalLeague(code) => {
-                self.state = State::Editor(Box::new(EditorScreen::with_national_league(&self.files, &code)));
+                let editor = EditorScreen::with_national_league(&self.files, &code);
+                self.open_editor_from_new_game(editor);
             }
             Navigation::EditorStateLeague(code) => {
-                self.state = State::Editor(Box::new(EditorScreen::with_state_league(&self.files, &code)));
+                let editor = EditorScreen::with_state_league(&self.files, &code);
+                self.open_editor_from_new_game(editor);
             }
-            Navigation::Support => self.state = State::Support(SupportScreen::new()),
             Navigation::OpenCareer(career) => self.state = State::Career(Box::new(CareerScreen::new(career))),
             Navigation::CloseCareer => self.state = State::Opening(OpeningScreen::new()),
             Navigation::Exit => ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close),

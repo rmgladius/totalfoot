@@ -74,11 +74,11 @@ fn backdrop(p: &Painter, rect: Rect) {
 pub fn brand(ui: &mut egui::Ui, t: &Translator, subtitle: Option<&str>) {
     ui.vertical_centered(|ui| {
         // TotalFoot's logo (assets/logo.png, tools/icon/icon.py): the shield and the name
-        let logo = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).fit_to_exact_size(vec2(323.0, 80.0));
+        let logo = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).fit_to_exact_size(vec2(258.0, 64.0));
         ui.add(logo).on_hover_text(t.text("app-title", None));
         if let Some(s) = subtitle {
             ui.add_space(2.0);
-            ui.label(egui::RichText::new(s).font(theme::regular(14.0)).color(theme::MUTED));
+            ui.label(egui::RichText::new(s).font(theme::regular(13.0)).color(theme::MUTED));
         }
     });
 }
@@ -92,10 +92,11 @@ pub fn section(ui: &mut egui::Ui, text: &str) {
 
 /// A large row to click: icon, title and a line of detail. `primary` paints it in the accent.
 pub fn row(ui: &mut egui::Ui, glyph_kind: Glyph, title: &str, detail: &str, primary: bool, enabled: bool) -> egui::Response {
-    let height = if detail.is_empty() { 52.0 } else { 64.0 };
+    let height = if detail.is_empty() { 44.0 } else { 54.0 };
     let (rect, response) = ui.allocate_exact_size(vec2(ui.available_width(), height), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, title));
     let hover = ui.ctx().animate_bool_with_time(response.id, enabled && response.hovered(), 0.12);
-    let (base, lit) = if primary { (theme::ACCENT, Color32::from_rgb(0x52, 0x93, 0xf8)) } else { (theme::CARD, theme::CARD_HOVER) };
+    let (base, lit) = if primary { (theme::ACCENT, theme::ACCENT_HOVER) } else { (theme::CARD, theme::CARD_HOVER) };
     let fill = if enabled { lerp(base, lit, hover) } else { theme::PANEL };
     let p = ui.painter();
     p.rect_filled(rect, 10.0, fill);
@@ -103,20 +104,20 @@ pub fn row(ui: &mut egui::Ui, glyph_kind: Glyph, title: &str, detail: &str, prim
         p.rect_stroke(rect, 10.0, Stroke::new(1.0, lerp(theme::BORDER, theme::GRID, hover)), egui::StrokeKind::Inside);
     }
     let ink = if enabled { if primary { Color32::WHITE } else { theme::TEXT } } else { theme::MUTED };
-    let badge = Rect::from_center_size(pos2(rect.left() + 34.0, rect.center().y), vec2(36.0, 36.0));
+    let badge = Rect::from_center_size(pos2(rect.left() + 30.0, rect.center().y), vec2(32.0, 32.0));
     let badge_fill = if primary { Color32::from_white_alpha(36) } else { theme::ACCENT.gamma_multiply(if enabled { 0.22 } else { 0.08 }) };
     p.rect_filled(badge, 8.0, badge_fill);
-    glyph(p, badge.shrink(9.0), glyph_kind, ink);
-    let x = badge.right() + 14.0;
+    glyph(p, badge.shrink(8.0), glyph_kind, ink);
+    let x = badge.right() + 12.0;
     let room = rect.right() - 16.0 - x;
     if detail.is_empty() {
-        one_line(p, pos2(x, rect.center().y), title, theme::bold(15.0), ink, room);
+        one_line(p, pos2(x, rect.center().y), title, theme::bold(14.0), ink, room);
     } else {
-        one_line(p, pos2(x, rect.center().y - 9.0), title, theme::bold(15.0), ink, room);
+        one_line(p, pos2(x, rect.center().y - 8.0), title, theme::bold(14.0), ink, room);
         let detail_color = if primary { Color32::from_white_alpha(200) } else { theme::MUTED };
-        one_line(p, pos2(x, rect.center().y + 11.0), detail, theme::regular(12.0), detail_color, room);
+        one_line(p, pos2(x, rect.center().y + 9.0), detail, theme::regular(12.0), detail_color, room);
     }
-    ui.add_space(8.0);
+    ui.add_space(6.0);
     if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
 }
 
@@ -259,14 +260,38 @@ pub fn header(ui: &mut egui::Ui, t: &Translator, title: &str, subtitle: &str, wi
     back
 }
 
+/// Not in the original: a row `height` tall with everything in its middle, so texts line up
+/// with the buttons beside them (`ui.horizontal` puts a text that comes before a taller button
+/// higher than it).
+pub fn bar<R>(ui: &mut egui::Ui, height: f32, add_contents: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let width = ui.available_width();
+    ui.allocate_ui_with_layout(vec2(width, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+        ui.set_min_size(vec2(width, height));
+        add_contents(ui)
+    })
+    .inner
+}
+
+/// Not in the original: a small tag, text on a tint of its color, drawn at its own size (a frame
+/// in a centered row would take the row's whole height).
+pub fn tag(ui: &mut egui::Ui, text: &str, color: Color32, size: f32) -> egui::Response {
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), theme::bold(size), color);
+    let (rect, response) = ui.allocate_exact_size(galley.size() + vec2(12.0, 4.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 4.0, color.gamma_multiply(0.18));
+    ui.painter().galley(rect.center() - galley.size() / 2.0, galley, color);
+    response
+}
+
 /// A rounded panel for a group of settings.
 pub fn panel() -> egui::Frame {
     egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16)
 }
 
 /// A panel's title, with room on the right for `add_right` (small actions).
+/// The row is as tall as a button, with the title in its middle, so the title lines up with
+/// the buttons beside it.
 pub fn panel_title(ui: &mut egui::Ui, text: &str, add_right: impl FnOnce(&mut egui::Ui)) {
-    ui.horizontal(|ui| {
+    bar(ui, 32.0, |ui| {
         ui.label(egui::RichText::new(text).font(theme::bold(15.0)));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), add_right);
     });

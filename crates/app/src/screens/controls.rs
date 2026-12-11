@@ -21,6 +21,11 @@ pub fn button(ui: &mut egui::Ui, text: &str, kind: Kind, enabled: bool) -> egui:
     button_sized(ui, text, kind, enabled, 120.0)
 }
 
+/// A button at least `width` wide.
+pub fn sized_button(ui: &mut egui::Ui, text: &str, kind: Kind, enabled: bool, width: f32) -> egui::Response {
+    button_sized(ui, text, kind, enabled, width)
+}
+
 /// A compact button sized to its label (used for top-left back links).
 pub fn compact_button(ui: &mut egui::Ui, text: &str, kind: Kind, enabled: bool) -> egui::Response {
     button_sized(ui, text, kind, enabled, 0.0)
@@ -34,30 +39,12 @@ pub fn wide_button(ui: &mut egui::Ui, text: &str, kind: Kind, enabled: bool) -> 
 
 /// The − and + of a number field, as small secondary buttons.
 pub fn stepper(ui: &mut egui::Ui, glyph: &str, enabled: bool) -> egui::Response {
-    let button = egui::Button::new(egui::RichText::new(glyph).font(theme::bold(15.0)).color(if enabled { theme::TEXT } else { theme::MUTED }))
-        .fill(theme::CARD)
-        .stroke(Stroke::new(1.0, theme::BORDER))
-        .corner_radius(8)
-        .min_size(vec2(32.0, 32.0));
-    let response = ui.add_enabled(enabled, button);
-    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+    painted(ui, glyph, theme::bold(15.0), vec2(32.0, 32.0), Look::Secondary, enabled, "")
 }
 
 fn button_sized(ui: &mut egui::Ui, text: &str, kind: Kind, enabled: bool, width: f32) -> egui::Response {
-    let primary = kind == Kind::Primary;
-    let color = match (enabled, primary) {
-        (false, _) => theme::MUTED,
-        (true, true) => Color32::WHITE,
-        (true, false) => theme::TEXT,
-    };
-    let button = egui::Button::new(egui::RichText::new(text).font(theme::bold(13.0)).color(color))
-        .fill(if primary && enabled { theme::ACCENT } else { theme::CARD })
-        .stroke(if primary && enabled { Stroke::NONE } else { Stroke::new(1.0, theme::BORDER) })
-        .corner_radius(8)
-        .min_size(vec2(width, 32.0))
-        .wrap_mode(egui::TextWrapMode::Extend);
-    let response = ui.add_enabled(enabled, button);
-    if enabled { response.on_hover_cursor(egui::CursorIcon::PointingHand) } else { response }
+    let look = if kind == Kind::Primary { Look::Primary } else { Look::Secondary };
+    painted(ui, text, theme::bold(13.0), vec2(width, 32.0), look, enabled, "")
 }
 
 /// A tab: gold when active. A disabled one explains why on hover (`not_ported`).
@@ -66,19 +53,58 @@ pub fn tab(ui: &mut egui::Ui, text: &str, active: bool, enabled: bool, not_porte
 }
 
 fn tab_sized(ui: &mut egui::Ui, text: &str, active: bool, enabled: bool, not_ported: &str, width: f32) -> egui::Response {
-    let (fill, color) = if active { (GOLD, theme::HEADER) } else { (theme::CARD, if enabled { theme::TEXT } else { theme::MUTED }) };
-    let button = egui::Button::new(egui::RichText::new(text).font(theme::bold(12.0)).color(color))
-        .fill(fill)
-        .corner_radius(6)
-        .min_size(vec2(width, 28.0))
-        .wrap_mode(egui::TextWrapMode::Extend);
-    let response = ui.add_enabled(enabled, button);
+    painted(ui, text, theme::bold(12.0), vec2(width, 28.0), Look::Tab { active }, enabled, not_ported)
+}
+
+/// How a drawn button is painted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Look {
+    Primary,
+    Secondary,
+    /// A tab or a choice: gold when on, a card when off.
+    Tab { active: bool },
+}
+
+/// Not in the original's look (egui's own button): a button drawn here, so its text is always
+/// in the middle and the mouse changes only its colors, never its size or where the text is.
+/// `tip` explains a disabled button on the mouse.
+fn painted(ui: &mut egui::Ui, text: &str, font: egui::FontId, min: egui::Vec2, look: Look, enabled: bool, tip: &str) -> egui::Response {
+    let ink = match (enabled, look) {
+        (false, _) => theme::MUTED,
+        (true, Look::Primary) => Color32::WHITE,
+        (true, Look::Tab { active: true }) => theme::HEADER,
+        (true, _) => theme::TEXT,
+    };
+    let galley = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
+    let size = vec2((galley.size().x + 24.0).max(min.x), min.y.max(galley.size().y + 10.0));
+    let (rect, response) = ui.allocate_exact_size(size, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
+    if ui.is_rect_visible(rect) {
+        let hot = enabled && response.hovered();
+        let down = hot && response.is_pointer_button_down_on();
+        let (fill, stroke, radius) = match look {
+            Look::Primary if enabled => {
+                let fill = if down { theme::ACCENT_DOWN } else if hot { theme::ACCENT_HOVER } else { theme::ACCENT };
+                (fill, Stroke::NONE, 8.0)
+            }
+            Look::Tab { active: true } => (GOLD, Stroke::NONE, 6.0),
+            Look::Tab { active: false } => (if hot { theme::CARD_HOVER } else { theme::CARD }, Stroke::NONE, 6.0),
+            _ => {
+                let fill = if down { theme::PANEL_HIGH } else if hot { theme::CARD_HOVER } else { theme::CARD };
+                (fill, Stroke::new(1.0, if hot { theme::GRID } else { theme::BORDER }), 8.0)
+            }
+        };
+        let p = ui.painter();
+        p.rect(rect, radius, fill, stroke, egui::StrokeKind::Inside);
+        let at = rect.center() - galley.size() / 2.0;
+        p.galley(egui::pos2(at.x.round(), at.y.round()), galley, ink);
+    }
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand)
-    } else if not_ported.is_empty() {
+    } else if tip.is_empty() {
         response
     } else {
-        response.on_disabled_hover_text(not_ported)
+        response.on_hover_text(tip)
     }
 }
 
@@ -97,9 +123,10 @@ pub fn tabs(ui: &mut egui::Ui, names: &[String], active: usize) -> Option<usize>
 }
 
 /// Every choice of `segmented` is as wide as the widest, so the row keeps its size.
-fn segment_width(ui: &egui::Ui, choices: &[String]) -> f32 {
+pub fn segment_width(ui: &egui::Ui, choices: &[String]) -> f32 {
     let widest = choices.iter().map(|c| ui.painter().layout_no_wrap(c.clone(), theme::bold(12.0), Color32::WHITE).size().x).fold(0.0, f32::max);
-    (widest + 20.0).max(96.0)
+    // the drawn button's own padding (`painted`), so the choice is never wider than this
+    (widest + 24.0).max(96.0)
 }
 
 /// The width `segmented` takes with these choices.
@@ -125,8 +152,13 @@ pub fn segmented_upto(ui: &mut egui::Ui, choices: &[String], selected: usize, ma
 
 /// Choices side by side, one on (an option of a form): tabs of equal width. The index clicked.
 pub fn segmented(ui: &mut egui::Ui, choices: &[String], selected: usize) -> Option<usize> {
-    let mut clicked = None;
     let width = segment_width(ui, choices);
+    segmented_at(ui, choices, selected, width)
+}
+
+/// [`segmented`] with each choice `width` wide, so rows of choices line up.
+pub fn segmented_at(ui: &mut egui::Ui, choices: &[String], selected: usize, width: f32) -> Option<usize> {
+    let mut clicked = None;
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         for (i, text) in choices.iter().enumerate() {

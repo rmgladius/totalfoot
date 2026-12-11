@@ -555,6 +555,16 @@ async fn move_former_official(store: &impl Store, list: &mut SourceList) -> bool
         source.location = official.clone();
         changed = true;
     }
+    // the copy downloaded before the rename keeps the original's name until its next update:
+    // TotalFoot's name on the Patches screen and the Editor at once
+    for installed in list.sources.iter_mut().filter_map(|s| s.installed.as_mut()) {
+        let m = &mut installed.manifest;
+        if m.id == format!("{}/{}", FORMER_OFFICIAL.0, FORMER_OFFICIAL.1) {
+            m.id = format!("{}/{}", OFFICIAL.0, OFFICIAL.1);
+            m.name = m.name.replace("Brasfoot Next", "TotalFoot");
+            changed = true;
+        }
+    }
     // the copy once, if the list had both
     let mut seen = std::collections::HashSet::new();
     list.sources.retain(|s| seen.insert(s.location.key()));
@@ -565,6 +575,7 @@ async fn move_former_official(store: &impl Store, list: &mut SourceList) -> bool
 mod tests {
     use super::*;
     use crate::patches::store::MemStore;
+    use brasfoot_datapack::format::SourceKind;
 
     #[test]
     fn a_list_of_the_original_database_moves_to_totalfoots_copy() {
@@ -576,6 +587,28 @@ mod tests {
         assert!(list.sources[0].location.is_official());
         assert_eq!(pollster::block_on(store.read("github/rmgladius/totalfoot-database/abc.zip")), Some(vec![1, 2, 3]));
         assert_eq!(pollster::block_on(store.read("github/brasfoot-next/database/abc.zip")), None);
+        assert!(!pollster::block_on(move_former_official(&store, &mut list)));
+    }
+
+    #[test]
+    fn the_copy_downloaded_before_the_rename_shows_totalfoots_name() {
+        let store = MemStore::default();
+        let official = Location::GitHub { owner: OFFICIAL.0.into(), repo: OFFICIAL.1.into() };
+        let manifest = Manifest {
+            format: 1,
+            id: "brasfoot-next/database".into(),
+            kind: SourceKind::Base,
+            name: "Brasfoot Next 2027".into(),
+            description: None,
+            version: Some("2027.15".into()),
+            extends: None,
+            remove: Default::default(),
+        };
+        let installed = Installed { manifest, version: None, chunks: Vec::new() };
+        let mut list = SourceList { sources: vec![Source { location: official, enabled: true, installed: Some(installed) }] };
+        assert!(pollster::block_on(move_former_official(&store, &mut list)));
+        let m = &list.sources[0].installed.as_ref().unwrap().manifest;
+        assert_eq!((m.id.as_str(), m.name.as_str()), ("rmgladius/totalfoot-database", "TotalFoot 2027"));
         assert!(!pollster::block_on(move_former_official(&store, &mut list)));
     }
 

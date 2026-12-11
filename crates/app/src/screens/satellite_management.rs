@@ -219,7 +219,7 @@ fn goals_panel(ui: &mut egui::Ui, world: &World, t: &Translator, view: &ManageVi
                 let line = t.text("satellites-review-line", Some(&args([("year", r.year.to_string()), ("met", met.to_string()), ("total", r.goals.len().to_string()), ("bonus", format::money(t, r.bonus))])));
                 modkit::strong(ui, &line, 12.0, theme::TEXT);
                 for (g, ok) in &r.goals {
-                    let mark = if *ok { "✔" } else { "✘" };
+                    let mark = if *ok { "✓" } else { "✗" };
                     ui.label(egui::RichText::new(format!("   {mark} {}", goal_text(t, g))).font(theme::regular(12.0)).color(if *ok { GREEN } else { RED }));
                 }
                 if r.coach_sacked {

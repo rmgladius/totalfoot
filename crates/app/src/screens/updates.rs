@@ -153,9 +153,10 @@ pub fn window(ctx: &egui::Context, t: &Translator, open: &mut bool) -> bool {
             progress(ui, t, done, total);
         }
         ui.add_space(10.0);
-        ui.horizontal(|ui| {
+        menu::bar(ui, 32.0, |ui| {
             let on = snap.settings.automatic;
             let r = menu::check(ui, on, snap.blocked.is_none());
+            ui.add_space(4.0);
             let label = ui.add(egui::Label::new(egui::RichText::new(t.text("updates-automatic", None)).font(theme::bold(13.0))).sense(egui::Sense::click()));
             if snap.blocked.is_none() && (r.clicked() || label.clicked()) {
                 updater::set_automatic(!on);
@@ -195,12 +196,10 @@ pub fn window(ctx: &egui::Context, t: &Translator, open: &mut bool) -> bool {
             for release in &snap.releases {
                 egui::Frame::new().fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(8).inner_margin(10).show(ui, |ui| {
                     ui.set_width(ui.available_width());
-                    ui.horizontal(|ui| {
+                    menu::bar(ui, 32.0, |ui| {
                         ui.label(egui::RichText::new(&release.tag).font(theme::bold(14.0)));
                         let tag = |ui: &mut egui::Ui, key: &str, color: Color32| {
-                            egui::Frame::new().fill(color.gamma_multiply(0.2)).corner_radius(8).inner_margin(egui::Margin::symmetric(8, 1)).show(ui, |ui| {
-                                ui.label(egui::RichText::new(t.text(key, None)).font(theme::bold(11.0)).color(color));
-                            });
+                            menu::tag(ui, &t.text(key, None), color, 11.0);
                         };
                         if release.version == current {
                             tag(ui, "updates-tag-current", theme::GOOD);

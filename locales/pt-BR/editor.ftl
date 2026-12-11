@@ -5,6 +5,7 @@ opening-editor-detail = Criar e editar times, jogadores, elencos e ligas
 editor-title = Editor TotalFoot
 editor-subtitle = Crie e edite clubes, elencos e ligas para o Novo jogo
 editor-play-new-game = Ir para Novo jogo
+editor-back-to-new-game = Voltar ao Novo jogo
 editor-default-patch-name = Meu Patch
 editor-active-patch-label = Patch ativo:
 editor-patch-new = + Novo Patch
@@ -22,7 +23,6 @@ editor-missing-base-hint = O banco oficial ainda não foi baixado. Baixe agora p
 editor-download-official-base = Baixar banco oficial
 
 editor-tab-clubs = Times e Elencos
-editor-tab-leagues = Ligas e Estaduais
 editor-tab-search = Busca Global de Jogadores
 
 editor-patch-new-title = Criar Novo Patch Local
@@ -173,7 +173,7 @@ editor-div-championship-name = Nome do Campeonato
 editor-div-name = Nome da Divisão
 editor-div-teams = Total de Times
 editor-div-rounds = Turnos
-editor-div-two-rounds = Turno e returno (ida e volta)
+editor-div-two-rounds = Turno e returno
 editor-div-groups = Grupos
 editor-div-groups-none = Pontos corridos (sem grupos)
 editor-div-groups-count = { $count } grupos
@@ -186,7 +186,8 @@ editor-div-ko-two-legs = Mata-mata em 2 jogos
 editor-div-penalties = Desempate por pênaltis
 editor-state-final-two-legs = Final em 2 jogos (ida e volta)
 
-editor-state-format = Fórmula de disputa:
+editor-state-format = Fórmula de disputa
+editor-state-division = Divisão
 editor-state-format-1 = 6 times - padrão
 editor-state-format-2 = 8 times - 4 classificados
 editor-state-format-3 = 10 times - 4 classificados
@@ -211,7 +212,7 @@ editor-search-player-name = Nome do Jogador
 editor-search-player-hint = Digite parte do nome…
 editor-search-min-potential = Potencial Mínimo
 editor-search-stars-only = Apenas Craques (★)
-editor-search-wc-only = Apenas Top Mundial (✪)
+editor-search-wc-only = Apenas Top Mundial
 editor-search-duplicates-only = Apenas Jogadores Duplicados
 editor-search-results-count = Mostrando { $shown } de { $total } jogadores encontrados
 

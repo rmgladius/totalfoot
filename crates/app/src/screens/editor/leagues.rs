@@ -30,25 +30,6 @@ impl EditorScreen {
         t: &Translator,
         files: &GameFiles,
     ) {
-        ui.horizontal(|ui| {
-            let subtabs = [
-                t.text("editor-leagues-subtab-national", None),
-                t.text("editor-leagues-subtab-state", None),
-            ];
-            let active = match self.league_kind_tab {
-                LeagueKindTab::National => 0,
-                LeagueKindTab::State => 1,
-            };
-            if let Some(idx) = controls::tabs(ui, &subtabs, active) {
-                self.league_kind_tab = if idx == 0 {
-                    LeagueKindTab::National
-                } else {
-                    LeagueKindTab::State
-                };
-            }
-        });
-        ui.add_space(10.0);
-
         match self.league_kind_tab {
             LeagueKindTab::National => self.show_national_leagues(ui, t, files),
             LeagueKindTab::State => self.show_state_leagues(ui, t, files),
@@ -200,19 +181,8 @@ impl EditorScreen {
                                             .truncate(),
                                         );
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.add_space(6.0);
                                             let count_color = if count >= needed { theme::GOOD } else { theme::MUTED };
-                                            ui.label(
-                                                RichText::new(format!("{count}/{needed}"))
-                                                    .font(theme::bold(11.0))
-                                                    .color(count_color),
-                                            );
-                                            if *divs > 0 {
-                                                super::badge(ui, &format!("{divs}D"), theme::ACCENT);
-                                            }
-                                            if *modified {
-                                                ui.label(RichText::new("●").font(theme::bold(11.0)).color(theme::ACCENT));
-                                            }
+                                            super::list_row_end(ui, *modified, *divs, &format!("{count}/{needed}"), count_color);
                                         });
                                     });
                                 });
@@ -241,7 +211,7 @@ impl EditorScreen {
         // Top Summary & Quick Club Generator Bar
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            menu::bar(ui, 34.0, |ui| {
                 if let Some(cid) = codes::country_id(&code) {
                     super::draw_flag(ui, files, cid, 24.0);
                 }
@@ -327,7 +297,7 @@ impl EditorScreen {
         // Divisions Configuration Panel (1..4)
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            menu::bar(ui, 34.0, |ui| {
                 ui.label(RichText::new(t.text("editor-league-divisions-title", None)).font(theme::bold(15.0)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let div_count = self.league_form.divisions.len();
@@ -458,7 +428,7 @@ impl EditorScreen {
                             t.text("editor-div-groups-count", Some(&args([("count", d.groups)])))
                         };
                         egui::ComboBox::from_id_salt(("div-groups", idx))
-                            .width(ui.available_width())
+                            .width(ui.available_width() - 16.0)
                             .selected_text(selected_text)
                             .show_ui(ui, |ui| {
                                 for g in group_options {
@@ -482,7 +452,7 @@ impl EditorScreen {
                             t.text("editor-div-knockout-teams", Some(&args([("count", d.knockout_teams)])))
                         };
                         egui::ComboBox::from_id_salt(("div-ko", idx))
-                            .width(ui.available_width())
+                            .width(ui.available_width() - 16.0)
                             .selected_text(ko_text)
                             .show_ui(ui, |ui| {
                                 for k in ko_options {
@@ -809,18 +779,8 @@ impl EditorScreen {
                                                 .font(if selected { theme::bold(13.0) } else { theme::regular(13.0) }),
                                         );
                                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                                            ui.add_space(6.0);
-                                            ui.label(
-                                                RichText::new(t.text("initial-settings-teams-count", Some(&args([("count", count)]))))
-                                                    .font(theme::regular(11.0))
-                                                    .color(if count >= 6 { theme::GOOD } else { theme::MUTED }),
-                                            );
-                                            if divs > 0 {
-                                                super::badge(ui, &format!("{divs}D"), theme::ACCENT);
-                                            }
-                                            if modified {
-                                                ui.label(RichText::new("●").font(theme::bold(11.0)).color(theme::ACCENT));
-                                            }
+                                            let teams = t.text("initial-settings-teams-count", Some(&args([("count", count)])));
+                                            super::list_row_end(ui, modified, divs, &teams, if count >= 6 { theme::GOOD } else { theme::MUTED });
                                         });
                                     });
                                 });
@@ -845,7 +805,7 @@ impl EditorScreen {
 
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            menu::bar(ui, 34.0, |ui| {
                 ui.label(RichText::new(format!("{st_name} ({st})")).font(theme::bold(20.0)));
                 super::badge(
                     ui,
@@ -900,7 +860,7 @@ impl EditorScreen {
 
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
+            menu::bar(ui, 34.0, |ui| {
                 ui.label(RichText::new(t.text("editor-league-divisions-title", None)).font(theme::bold(15.0)));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let div_count = self.state_league_form.divisions.len();
@@ -938,61 +898,59 @@ impl EditorScreen {
             if self.state_league_form.divisions.is_empty() {
                 ui.label(RichText::new(t.text("editor-league-using-default-format", None)).color(theme::MUTED));
             } else {
-                for idx in 0..self.state_league_form.divisions.len() {
-                    let div_num = (idx + 1) as i32;
-                    self.state_league_form.divisions[idx].division = div_num;
-                    let d = &mut self.state_league_form.divisions[idx];
-                    egui::Frame::new()
-                        .fill(theme::OUTER)
-                        .stroke(Stroke::new(1.0, theme::BORDER))
-                        .corner_radius(8)
-                        .inner_margin(12)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
+                // a table, one row a division, the columns under their names
+                egui::Frame::new().fill(theme::OUTER).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(8).inner_margin(12).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let format_w = (ui.available_width() - 110.0 - 130.0 - 3.0 * 160.0).clamp(200.0, 320.0);
+                    egui::Grid::new("state-divisions").num_columns(5).spacing([16.0, 10.0]).show(ui, |ui| {
+                        for key in ["editor-state-division", "editor-state-format", "editor-div-relegated", "editor-div-penalties", "editor-state-final-two-legs"] {
+                            ui.label(RichText::new(t.text(key, None)).font(theme::bold(12.0)).color(theme::MUTED));
+                        }
+                        ui.end_row();
+                        for idx in 0..self.state_league_form.divisions.len() {
+                            let div_num = (idx + 1) as i32;
+                            self.state_league_form.divisions[idx].division = div_num;
+                            let d = &mut self.state_league_form.divisions[idx];
                             ui.label(
                                 RichText::new(t.text("editor-division-heading", Some(&args([("division", div_num)]))))
-                                    .font(theme::bold(14.0))
+                                    .font(theme::bold(13.0))
                                     .color(theme::ACCENT),
                             );
-                            ui.add_space(6.0);
-                            ui.columns(3, |cols| {
-                                cols[0].vertical(|ui| {
-                                    menu::field_label(ui, &t.text("editor-state-format", None));
-                                    egui::ComboBox::from_id_salt(("state-div-fmt", idx))
-                                        .width(ui.available_width())
-                                        .selected_text(state_format_label(t, &d.format))
-                                        .show_ui(ui, |ui| {
-                                            for &fmt in &codes::STATE_FORMATS {
-                                                if ui.selectable_label(d.format == fmt, state_format_label(t, fmt)).clicked() {
-                                                    d.format = fmt.to_owned();
-                                                }
-                                            }
-                                        });
-                                });
-                                cols[1].vertical(|ui| {
-                                    menu::field_label(ui, &t.text("editor-div-relegated", None));
-                                    ui.horizontal(|ui| {
-                                        if controls::stepper(ui, "−", d.relegated > 0).clicked() {
-                                            d.relegated -= 1;
+                            egui::ComboBox::from_id_salt(("state-div-fmt", idx))
+                                .width(format_w)
+                                .selected_text(state_format_label(t, &d.format))
+                                .show_ui(ui, |ui| {
+                                    for &fmt in &codes::STATE_FORMATS {
+                                        if ui.selectable_label(d.format == fmt, state_format_label(t, fmt)).clicked() {
+                                            d.format = fmt.to_owned();
                                         }
-                                        ui.label(RichText::new(d.relegated.to_string()).font(theme::bold(14.0)));
-                                        if controls::stepper(ui, "+", d.relegated < 4).clicked() {
-                                            d.relegated += 1;
-                                        }
-                                    });
-                                });
-                                cols[2].vertical(|ui| {
-                                    menu::field_label(ui, &t.text("editor-div-options", None));
-                                    let mut penalties = d.tiebreak == 0;
-                                    if menu::check_row(ui, &mut penalties, &t.text("editor-div-penalties", None), true) {
-                                        d.tiebreak = if penalties { 0 } else { 1 };
                                     }
-                                    menu::check_row(ui, &mut d.two_legged_finals[2], &t.text("editor-state-final-two-legs", None), true);
                                 });
+                            ui.horizontal(|ui| {
+                                if controls::stepper(ui, "−", d.relegated > 0).clicked() {
+                                    d.relegated -= 1;
+                                }
+                                ui.allocate_ui_with_layout(vec2(24.0, 32.0), egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
+                                    ui.label(RichText::new(d.relegated.to_string()).font(theme::bold(14.0)));
+                                });
+                                if controls::stepper(ui, "+", d.relegated < 4).clicked() {
+                                    d.relegated += 1;
+                                }
                             });
-                        });
-                    ui.add_space(8.0);
-                }
+                            // each box in the middle of its column, under its name
+                            let column = |ui: &egui::Ui, key: &str| ui.painter().layout_no_wrap(t.text(key, None), theme::bold(12.0), Color32::WHITE).size().x;
+                            let (pens_w, final_w) = (column(ui, "editor-div-penalties"), column(ui, "editor-state-final-two-legs"));
+                            let centered = egui::Layout::centered_and_justified(egui::Direction::LeftToRight);
+                            if ui.allocate_ui_with_layout(vec2(pens_w, 20.0), centered, |ui| menu::check(ui, d.tiebreak == 0, true)).inner.clicked() {
+                                d.tiebreak = if d.tiebreak == 0 { 1 } else { 0 };
+                            }
+                            if ui.allocate_ui_with_layout(vec2(final_w, 20.0), centered, |ui| menu::check(ui, d.two_legged_finals[2], true)).inner.clicked() {
+                                d.two_legged_finals[2] = !d.two_legged_finals[2];
+                            }
+                            ui.end_row();
+                        }
+                    });
+                });
             }
         });
     }

@@ -155,6 +155,9 @@ struct ImageUploadModal {
 
 pub struct EditorScreen {
     pub tab: Tab,
+    /// Not in the original: opened from the new game's settings, Back and the main button go
+    /// back to them as they were.
+    pub from_new_game: bool,
     initialized: bool,
     /// Where edits are written: a `Location::Local` in the store, or a `Location::Folder` on disk.
     active_location: Location,
@@ -231,6 +234,7 @@ impl EditorScreen {
         let (composed, issues) = database::compose(&[]);
         EditorScreen {
             tab: Tab::Clubs,
+            from_new_game: false,
             initialized: false,
             active_location: Location::Local { id: default_id },
             manifest,
@@ -742,16 +746,17 @@ impl EditorScreen {
             ui.add_space(16.0);
             ui.horizontal(|ui| {
                 if menu::back(ui, t) {
-                    navigation = Navigation::Opening;
+                    navigation = if self.from_new_game { Navigation::NewGame } else { Navigation::Opening };
                 }
                 ui.add_space(8.0);
                 ui.label(RichText::new(t.text("editor-title", None)).font(theme::bold(24.0)));
                 ui.label(RichText::new(t.text("editor-subtitle", None)).font(theme::regular(13.0)).color(theme::MUTED));
 
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    let main = if self.from_new_game { "editor-back-to-new-game" } else { "editor-play-new-game" };
                     if controls::button(
                         ui,
-                        &t.text("editor-play-new-game", None),
+                        &t.text(main, None),
                         controls::Kind::Primary,
                         true,
                     )
@@ -806,23 +811,27 @@ impl EditorScreen {
 
             ui.add_space(10.0);
 
-            // Main 3 Navigation Tabs
+            // one row of tabs, the national and the state leagues side by side (they were a second
+            // row under "Ligas e Estaduais")
             let tab_names = [
                 t.text("editor-tab-clubs", None),
-                t.text("editor-tab-leagues", None),
+                t.text("editor-leagues-subtab-national", None),
+                t.text("editor-leagues-subtab-state", None),
                 t.text("editor-tab-search", None),
             ];
-            let current_tab = match self.tab {
-                Tab::Clubs => 0,
-                Tab::Leagues => 1,
-                Tab::Search => 2,
+            let current_tab = match (self.tab, self.league_kind_tab) {
+                (Tab::Clubs, _) => 0,
+                (Tab::Leagues, LeagueKindTab::National) => 1,
+                (Tab::Leagues, LeagueKindTab::State) => 2,
+                (Tab::Search, _) => 3,
             };
             if let Some(picked) = controls::tabs(ui, &tab_names, current_tab) {
-                self.tab = match picked {
-                    0 => Tab::Clubs,
-                    1 => Tab::Leagues,
-                    _ => Tab::Search,
-                };
+                match picked {
+                    0 => self.tab = Tab::Clubs,
+                    1 => (self.tab, self.league_kind_tab) = (Tab::Leagues, LeagueKindTab::National),
+                    2 => (self.tab, self.league_kind_tab) = (Tab::Leagues, LeagueKindTab::State),
+                    _ => self.tab = Tab::Search,
+                }
             }
 
             ui.add_space(10.0);
@@ -1206,14 +1215,27 @@ impl EditorScreen {
     }
 }
 
+/// The right side of a row of the leagues' lists, in fixed columns so every row lines up: the
+/// edited mark, the divisions and the count.
+pub(super) fn list_row_end(ui: &mut egui::Ui, modified: bool, divisions: usize, count: &str, count_color: Color32) {
+    ui.add_space(6.0);
+    ui.allocate_ui_with_layout(vec2(48.0, 20.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+        ui.label(RichText::new(count).font(theme::regular(11.0)).color(count_color));
+    });
+    ui.allocate_ui_with_layout(vec2(30.0, 20.0), egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
+        if divisions > 0 {
+            badge(ui, &format!("{divisions}D"), theme::ACCENT);
+        }
+    });
+    ui.allocate_ui_with_layout(vec2(12.0, 20.0), egui::Layout::centered_and_justified(egui::Direction::LeftToRight), |ui| {
+        if modified {
+            ui.label(RichText::new("●").font(theme::bold(11.0)).color(theme::ACCENT));
+        }
+    });
+}
+
 pub(super) fn badge(ui: &mut egui::Ui, text: &str, color: Color32) {
-    egui::Frame::new()
-        .fill(color.gamma_multiply(0.18))
-        .corner_radius(4)
-        .inner_margin(egui::Margin::symmetric(6, 2))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).font(theme::bold(10.5)).color(color));
-        });
+    menu::tag(ui, text, color, 10.5);
 }
 
 pub(super) fn draw_flag(ui: &mut egui::Ui, files: &GameFiles, country_id: i32, size: f32) {
