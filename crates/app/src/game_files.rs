@@ -235,7 +235,8 @@ pub fn data_dir() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
     let dir = base.join("totalfoot");
     let former = base.join("brasfoot-next");
-    if !dir.exists() && former.is_dir() && std::fs::rename(&former, &dir).is_err() {
+    // another thread may have renamed it a moment before: then the new folder is there
+    if !dir.exists() && former.is_dir() && std::fs::rename(&former, &dir).is_err() && !dir.exists() {
         return former;
     }
     dir
