@@ -89,9 +89,55 @@ pub fn attribute_mix(player: &Player, slot: i32) -> i32 {
     }
 }
 
+/// Not in the original: energy under which a player starts to play below his value. Players
+/// tire fifteen times a match by age (`Player::match_tiredness`): one of 26 to 31 ends it at
+/// about 55 and plays it whole near his value, a veteran of 33 ends at about 40.
+pub const FRESH: i32 = 60;
+/// Not in the original: what a player loses of his value per point of energy under [`FRESH`].
+const TIRED_LOSS: f64 = 0.006;
+/// Not in the original: the least share of his value an exhausted player keeps.
+const EXHAUSTED: f64 = 0.7;
+
+/// Not in the original, where energy changes no duel (`F.fU` scales strength by energy with an
+/// integer division that leaves it unused): the share of his value a player keeps with this
+/// energy. Whole down to [`FRESH`], 94% at 50, 82% at 30 and 70% from 10 down. Whole for
+/// everyone when the game ignores energy (`mods.energy_ignored`).
+pub fn fitness_factor(world: &World, fitness: i32) -> f64 {
+    if world.mods.energy_ignored {
+        return 1.0;
+    }
+    (1.0 - (FRESH - fitness.clamp(0, 100)).max(0) as f64 * TIRED_LOSS).max(EXHAUSTED)
+}
+
+/// [`mod_value`] with the player's energy now ([`fitness_factor`]), in value points.
+pub fn match_value(world: &World, player: &Player, slot: i32) -> f64 {
+    mod_value(world.game.individual_skills, player, slot) as f64 * fitness_factor(world, player.fitness)
+}
+
 /// Port of `c.b.B(F)`: the player's value in the match (0.1 to about 10), with the cuts the
 /// original gives by competition and club reputation. `game_match` is None outside a match.
+/// Not in the original: raised by the stars of his line on the pitch of a human team
+/// (`stars`), lowered by the player's energy ([`fitness_factor`]) and raised by a bonus
+/// promised for winning the match (`incentive`).
 pub fn engine_value(world: &World, game_match: Option<MatchId>, player_id: PlayerId) -> f64 {
+    let (boost, stars) = game_match.map_or((1.0, 0), |m| (crate::incentive::boost(world, m, player_id), crate::stars::match_bonus(world, m, player_id) + world_cup_edge(world, m, player_id)));
+    (rested_engine_value(world, game_match, player_id) + stars as f64 / 10.0) * fitness_factor(world, world.player(player_id).fitness) * boost
+}
+
+/// Not in the original: a world champion plays a knockout match two points up, for having won
+/// the World Cup.
+pub fn world_cup_edge(world: &World, game_match: MatchId, player_id: PlayerId) -> i32 {
+    if world.mods.world_cup_wins.is_empty() || !world.game_match(game_match).knockout {
+        return 0;
+    }
+    if brasfoot_model::mods::world_cups_won(&world.mods, player_id) > 0 { WORLD_CUP_KNOCKOUT_EDGE } else { 0 }
+}
+
+/// The strength points a world champion adds in a knockout match.
+pub const WORLD_CUP_KNOCKOUT_EDGE: i32 = 2;
+
+/// `c.b.B(F)` as the original has it, energy left out.
+fn rested_engine_value(world: &World, game_match: Option<MatchId>, player_id: PlayerId) -> f64 {
     let player = world.player(player_id);
     let mut value = if world.game.individual_skills { attribute_mix(player, player.slot) } else { player.strength };
     if out_of_position(player) {

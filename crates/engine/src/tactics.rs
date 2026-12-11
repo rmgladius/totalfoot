@@ -9,7 +9,7 @@ use brasfoot_model::runtime::Runtime;
 use brasfoot_model::world::World;
 
 use crate::hooks::MatchHooks;
-use crate::value::mod_value;
+use crate::value::{match_value, mod_value};
 
 pub const BALANCED: i32 = 0;
 pub const ALL_OUT_ATTACK: i32 = 1;
@@ -27,9 +27,9 @@ const CONCENTRATE: f64 = 0.5;
 const CYCLE: f64 = 0.4;
 const CYCLE_DUEL: f64 = 0.06;
 const AI_NOISE: i32 = 25;
-const CARD_COST: f64 = 0.01;
+pub(crate) const CARD_COST: f64 = 0.01;
 /// The smart AI reads its rival like a human whose analyst is of this level.
-const SMART_AI_ANALYST: i32 = 4;
+pub(crate) const SMART_AI_ANALYST: i32 = 4;
 
 /// `Taticas.Escalacao`: a side's players and, for a forecast, the slots they would take.
 #[derive(Clone, Debug, Default)]
@@ -65,9 +65,13 @@ pub struct TacticsMatch {
     pub ai_replies: [i32; 2],
     /// Smart AI: the match is one the human clubs care about (see [`matters_to_human`]).
     pub matters: bool,
+    /// Not in the original: the score checks the automatic coach has made (`auto_coach::CHECKPOINTS`).
+    pub coach_checks: usize,
     /// The line-ups' sums `goals` reads (midfield, attack, defence, keeper per side), which do
     /// not depend on the tactics: worked out once per forecast. Cleared when a line-up changes.
     pub sums: std::cell::OnceCell<[[f64; 4]; 2]>,
+    /// Not in the original: the side is a human team, whose stars lift their line (`stars`).
+    pub stars: [bool; 2],
 }
 
 /// Smart AI: a match of a human club, of a competition of a human club's country or of a
@@ -139,19 +143,21 @@ impl TacticsMatch {
             fit_midfield: self.fit_midfield,
             fit_speed: self.fit_speed,
             fit_defending: self.fit_defending,
+            stars: self.stars,
             ..Default::default()
         }
     }
 }
 
-/// `Taticas.media`: average engine value (0-10) of the line-up's players in these slots.
-fn average(world: &World, l: &Lineup, slots: &[i32]) -> f64 {
+/// `Taticas.media`: average engine value (0-10) of the line-up's players in these slots, with
+/// their energy now (not in the original).
+fn average(world: &World, l: &Lineup, slots: &[i32], stars: bool) -> f64 {
     let mut sum = 0.0;
     let mut n = 0;
     for &p in &l.players {
         let slot = l.slot(world, p);
         if slots.contains(&slot) {
-            sum += mod_value(individual(world), world.player(p), slot) as f64 / 10.0;
+            sum += (match_value(world, world.player(p), slot) + star_bonus(world, l, p, stars)) / 10.0;
             n += 1;
         }
     }
@@ -169,7 +175,7 @@ pub fn fit_of(world: &World, l: &Lineup) -> [f64; 3] {
 
 /// `Taticas.encaixe`
 fn fit(world: &World, l: &Lineup) -> [f64; 3] {
-    let midfield = average(world, l, &[10, 11, 12, 13, 14, 15, 16, 17]);
+    let midfield = average(world, l, &[10, 11, 12, 13, 14, 15, 16, 17], false);
     let (mut speed, mut defending, mut ns, mut nd) = (0.0, 0.0, 0, 0);
     for &p in &l.players {
         let slot = l.slot(world, p);
@@ -193,9 +199,10 @@ fn fit(world: &World, l: &Lineup) -> [f64; 3] {
 
 /// `Taticas.medir`
 pub fn measure(world: &World, home: Option<ClubId>, away: Option<ClubId>, home_lineup: Lineup, away_lineup: Lineup) -> TacticsMatch {
-    let mut p = TacticsMatch { clubs: [home, away], lineups: [home_lineup, away_lineup], ..Default::default() };
+    let stars = [home, away].map(|c| c.is_some_and(|c| world.club(c).human));
+    let mut p = TacticsMatch { clubs: [home, away], lineups: [home_lineup, away_lineup], stars, ..Default::default() };
     for side in 0..2 {
-        p.midfield[side] = average(world, &p.lineups[side], &[10, 11, 12, 13, 14, 15, 16, 17]);
+        p.midfield[side] = average(world, &p.lineups[side], &[10, 11, 12, 13, 14, 15, 16, 17], stars[side]);
         let f = fit(world, &p.lineups[side]);
         p.fit_midfield[side] = f[0];
         p.fit_speed[side] = f[1];
@@ -271,20 +278,20 @@ pub fn deviation(world: &World, p: &TacticsMatch, attacker: usize, wings: bool) 
     let attack = &p.lineups[attacker];
     let defence = &p.lineups[1 - attacker];
     let mut target_attack = if wings {
-        average(world, attack, &[10, 17, 18, 25])
+        average(world, attack, &[10, 17, 18, 25], p.stars[attacker])
     } else {
-        average(world, attack, &[14, 15, 16, 19, 20, 21, 22, 23, 24])
+        average(world, attack, &[14, 15, 16, 19, 20, 21, 22, 23, 24], p.stars[attacker])
     };
     let mut target_defence =
-        if wings { average(world, defence, &[2, 9, 10, 17]) } else { average(world, defence, &[3, 4, 5, 6, 7, 8, 11, 12, 13]) };
+        if wings { average(world, defence, &[2, 9, 10, 17], p.stars[1 - attacker]) } else { average(world, defence, &[3, 4, 5, 6, 7, 8, 11, 12, 13], p.stars[1 - attacker]) };
     if target_attack <= 0.0 {
-        target_attack = 0.6 * average(world, attack, &[19, 20, 21, 22, 23, 24, 25]);
+        target_attack = 0.6 * average(world, attack, &[19, 20, 21, 22, 23, 24, 25], p.stars[attacker]);
     }
     if target_defence <= 0.0 {
-        target_defence = 0.6 * average(world, defence, &[3, 4, 5, 6, 7, 8]);
+        target_defence = 0.6 * average(world, defence, &[3, 4, 5, 6, 7, 8], p.stars[1 - attacker]);
     }
-    let base_attack = average(world, attack, &[19, 20, 21, 22, 23, 24, 25]);
-    let base_defence = average(world, defence, &[2, 3, 4, 5, 6, 7, 8, 9]);
+    let base_attack = average(world, attack, &[19, 20, 21, 22, 23, 24, 25], p.stars[attacker]);
+    let base_defence = average(world, defence, &[2, 3, 4, 5, 6, 7, 8, 9], p.stars[1 - attacker]);
     CONCENTRATE * ((target_attack - target_defence) - (base_attack - base_defence))
 }
 
@@ -376,6 +383,19 @@ pub fn kickoff(world: &mut World, runtime: &mut Runtime, hooks: &mut dyn MatchHo
         }
     }
     for side in 0..2 {
+        if is_human(world, p.clubs[side]) && !is_human(world, p.clubs[1 - side]) && world.mods.auto_coach {
+            // Not in the original: the automatic coach of this copy answers what the rival picks
+            // by its own rules (it reads the line-ups, as the staff's advice does, but sees no
+            // tactic before the match)
+            let rival = p.clubs[1 - side].expect("a match has two clubs");
+            let club = p.clubs[side].expect("a human side has a club");
+            let predicted = crate::auto_coach::rival_tactic(world, &p, 1 - side, hooks.tactic_directive(world, rival));
+            let (best, _) = crate::auto_coach::best_tactic(world, &p, side, predicted, [0, 0], 1.0);
+            set_club_tactic(world, club, best);
+            p.answered_style = predicted[0];
+            p.rival_initial_style = club_style(world, Some(rival));
+            continue;
+        }
         if is_human(world, p.clubs[side]) && !is_human(world, p.clubs[1 - side]) && hooks.auto_tactics(world) {
             let rival = p.clubs[1 - side];
             let club = p.clubs[side].unwrap();
@@ -412,6 +432,10 @@ pub fn tick(world: &mut World, runtime: &mut Runtime, hooks: &mut dyn MatchHooks
     for side in 0..2 {
         let Some(club) = p.clubs[side] else { continue };
         if world.club(club).human {
+            if world.mods.auto_coach && !is_human(world, p.clubs[1 - side]) {
+                coach_in_play(world, p, side, minute, goals);
+                continue;
+            }
             let now = club_style(world, p.clubs[1 - side]);
             let seen = minute >= 46 || now != p.rival_initial_style;
             if p.automatic && now != p.answered_style && seen {
@@ -444,6 +468,31 @@ pub fn tick(world: &mut World, runtime: &mut Runtime, hooks: &mut dyn MatchHooks
             world.club_mut(club).tactics[1] = if other == ALL_OUT_ATTACK { COUNTER_ATTACK } else { BALANCED };
         }
     }
+}
+
+/// Not in the original: the automatic coach during the match. Once the rival's tactic is seen
+/// (from the second half, or when it changes) it answers each change, and at each of
+/// `auto_coach::CHECKPOINTS` it plays the tactic that does best with the score and the time left.
+fn coach_in_play(world: &mut World, p: &mut TacticsMatch, side: usize, minute: i32, goals: [i32; 2]) {
+    let (Some(club), Some(rival)) = (p.clubs[side], p.clubs[1 - side]) else { return };
+    let now = club_style(world, Some(rival));
+    let seen = minute >= 46 || now != p.rival_initial_style;
+    let mut due = false;
+    while crate::auto_coach::CHECKPOINTS.get(p.coach_checks).is_some_and(|&c| minute >= c) {
+        p.coach_checks += 1;
+        due = true;
+    }
+    if !seen || !(due || now != p.answered_style) {
+        return;
+    }
+    p.answered_style = now;
+    // the duels' fit values are the kick-off's; the forecast measures the sides as they are now
+    let mut fresh = measure(world, p.clubs[0], p.clubs[1], p.lineups[0].clone(), p.lineups[1].clone());
+    fresh.matters = p.matters;
+    let rival_tactic = [now, club_marking(world, Some(rival)), club_wings(world, Some(rival))];
+    let remaining = crate::auto_coach::remaining_share(1, minute);
+    let (best, _) = crate::auto_coach::best_tactic(world, &fresh, side, rival_tactic, [goals[side], goals[1 - side]], remaining);
+    set_club_tactic(world, club, best);
 }
 
 /// `Taticas.semente`: the analyst's guess is fixed per rival and day.
@@ -559,8 +608,15 @@ fn poisson(l: f64, k: i32) -> f64 {
     q
 }
 
-/// `Taticas.soma`: the first `max` engine values in slots `from..=to`, in slot order.
-fn sum(world: &World, l: &Lineup, max: usize, from: i32, to: i32) -> f64 {
+/// `Taticas.soma`: the first `max` engine values in slots `from..=to`, in slot order, with
+/// their energy now (not in the original).
+/// Not in the original: what the stars of his line in the line-up add to a player of a human
+/// side, in value points (`stars::bonus_among`).
+fn star_bonus(world: &World, l: &Lineup, p: PlayerId, stars: bool) -> f64 {
+    if stars { crate::stars::bonus_among(world, &l.players, p) as f64 } else { 0.0 }
+}
+
+fn sum(world: &World, l: &Lineup, max: usize, from: i32, to: i32, stars: bool) -> f64 {
     let mut order: Vec<PlayerId> = l.players.clone();
     // List.sort is stable, like Rust's sort_by
     order.sort_by_key(|&p| l.slot(world, p));
@@ -569,7 +625,7 @@ fn sum(world: &World, l: &Lineup, max: usize, from: i32, to: i32) -> f64 {
     for p in order {
         let slot = l.slot(world, p);
         if slot >= from && slot <= to && n < max {
-            s += mod_value(individual(world), world.player(p), slot) as f64 / 10.0;
+            s += (match_value(world, world.player(p), slot) + star_bonus(world, l, p, stars)) / 10.0;
             n += 1;
         }
     }
@@ -583,8 +639,8 @@ pub fn goals(world: &World, p: &TacticsMatch, x: usize) -> f64 {
     let lx = &p.lineups[x];
     let sums = p.sums.get_or_init(|| {
         std::array::from_fn(|side| {
-            let l = &p.lineups[side];
-            [sum(world, l, 5, 10, 17), sum(world, l, 3, 19, 25), sum(world, l, 5, 2, 9), sum(world, l, 1, 1, 1)]
+            let (l, stars) = (&p.lineups[side], p.stars[side]);
+            [sum(world, l, 5, 10, 17, stars), sum(world, l, 3, 19, 25, stars), sum(world, l, 5, 2, 9, stars), sum(world, l, 1, 1, 1, stars)]
         })
     });
     let mx = sums[x][0] / 5.0;
@@ -622,7 +678,8 @@ pub fn goals(world: &World, p: &TacticsMatch, x: usize) -> f64 {
         } else if player.trait1 == 5 || player.trait2 == 5 {
             w += if player.position == 2 { 4.0 } else { 2.0 };
         }
-        let save = ((1.0 + (keeper - mod_value(individual(world), player, slot) as f64 / 10.0) / 10.0) * keeper_weight(world, p, x)
+        let shooter = (match_value(world, player, slot) + star_bonus(world, lx, f, p.stars[x])) / 10.0;
+        let save = ((1.0 + (keeper - shooter) / 10.0) * keeper_weight(world, p, x)
             + if home { 0.1 } else { -0.1 })
         .max(0.2);
         let wide = (save + if home { 0.1 } else { -0.1 }).max(0.2);

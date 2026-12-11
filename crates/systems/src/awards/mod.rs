@@ -9,6 +9,7 @@ pub mod hall_of_fame;
 pub mod history;
 pub mod season;
 
+use brasfoot_model::player::StarLevel;
 use brasfoot_model::world::World;
 
 use crate::Mod;
@@ -67,21 +68,41 @@ pub fn open_history(world: &mut World, refreshed_at: &mut Option<(Option<String>
 
 /// `aplicarEfeitos(Temporada)`: the Ballon d'Or winner becomes world class, the podium and the
 /// other winners stars (the game's own flags: more market value, a small bonus in matches); the
-/// coach of the year gains a reputation level.
+/// coach of the year gains a reputation level. Not in the original: the stars reach further
+/// down. The Ballon d'Or gives stars to its 2nd and 3rd and silver stars to the 4th to 6th; the
+/// Golden Shoe, the Golden Glove and the Golden Boy stars to their first three and silver stars
+/// to the next three; the team of the year silver stars. A player who already had his star in an
+/// earlier season goes up a step ([`brasfoot_model::saved::Player::earn_star`]).
 fn apply_effects(world: &mut World, config: &ModConfig, t: &Season) {
     if !config.on(Switch::AwardEffects) {
         return;
     }
-    let podium: Vec<_> = t.ballon_dor(3).iter().map(|c| c.player).collect();
-    for (i, &p) in podium.iter().enumerate() {
-        if i == 0 {
-            world.player_mut(p).world_class = true;
-        }
-        world.player_mut(p).set_star(true);
+    let mut places = Vec::new();
+    for (i, c) in t.ballon_dor(6).iter().enumerate() {
+        let level = match i {
+            0 => StarLevel::WorldClass,
+            1 | 2 => StarLevel::Star,
+            _ => StarLevel::Silver,
+        };
+        places.push((c.player, level));
     }
-    let winners: Vec<_> = [t.golden_shoe(1), t.golden_glove(world, 1), t.golden_boy(1)].iter().filter_map(|w| w.first().map(|c| c.player)).collect();
-    for p in winners {
-        world.player_mut(p).set_star(true);
+    for list in [t.golden_shoe(6), t.golden_glove(world, 6), t.golden_boy(6)] {
+        for (i, c) in list.iter().enumerate() {
+            places.push((c.player, if i < 3 { StarLevel::Star } else { StarLevel::Silver }));
+        }
+    }
+    // not in the original: the best centre-backs, full-backs and midfielders
+    for role in brasfoot_engine::position_awards::Role::ALL {
+        for (i, c) in t.best_in_role(world, role, 6).iter().enumerate() {
+            places.push((c.player, if i < 3 { StarLevel::Star } else { StarLevel::Silver }));
+        }
+    }
+    for (_, c) in t.team_of_the_year(world) {
+        places.push((c.player, StarLevel::Silver));
+    }
+    let season = world.season();
+    for (p, level) in places {
+        world.player_mut(p).earn_star(level, season);
     }
     if let Some(best) = coaches::ranking(world, t).first() {
         let coach = world.coach_mut(best.coach);

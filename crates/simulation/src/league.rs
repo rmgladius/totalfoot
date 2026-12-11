@@ -48,6 +48,13 @@ const RATING_SLOT_KIND: [i32; 26] = [-1, 0, 5, 2, 2, 2, 2, 2, 2, 1, 3, 6, 6, 6, 
 impl Sim<'_> {
     /// The end of `f.s.pO()`: the last round of a league stage was played.
     pub fn end_league_stage(&mut self, stage: StageId) {
+        // Not in the original: a stage nobody was put in (the Africa Cup, the Asian Cup and the
+        // Gold Cup of a career's first year are on the calendar with no team) ends with nothing
+        // to do: its knockout would take the qualified from an empty table.
+        let s = self.world.stage(stage);
+        if s.clubs.is_empty() && s.groups.iter().all(|g| g.clubs.is_empty()) {
+            return;
+        }
         let (kind, knockout_teams) = (self.world.stage(stage).kind, self.world.stage(stage).knockout_teams);
         if kind == 1 && knockout_teams > 0 {
             // ag.b(f.s): each AI club of the table buys and sells by its place

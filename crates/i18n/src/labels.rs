@@ -182,6 +182,7 @@ pub fn staff_role_key(role: brasfoot_model::mods::StaffRole) -> &'static str {
         Analyst => "staff-role-analyst",
         Assistant => "staff-role-assistant",
         FitnessCoach => "staff-role-fitness-coach",
+        Doctor => "staff-role-doctor",
     }
 }
 

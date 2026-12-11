@@ -136,6 +136,29 @@ impl Sim<'_> {
         }
     }
 
+    /// Not in the original: a competition match of the human club counts for the share of its
+    /// prize the automatic coach takes away (`World::auto_coach_prize`).
+    fn count_auto_coach(&mut self, m: MatchId) {
+        let g = self.world.game_match(m);
+        let Some(c) = g.competition else { return };
+        let human = [g.home, g.away].into_iter().flatten().any(|club| self.world.club(club).human && !brasfoot_engine::clubs::is_national_team(self.world, club));
+        if !human {
+            return;
+        }
+        let season = self.world.season();
+        let automatic = self.world.mods.auto_coach && self.world.mods.auto_coach_allowed;
+        let games = &mut self.world.mods.auto_coach_games;
+        // only this season's are kept
+        games.retain(|e| e.season == season);
+        match games.iter_mut().find(|e| e.competition == c) {
+            Some(e) => {
+                e.games += 1;
+                e.automatic += automatic as i32;
+            }
+            None => games.push(brasfoot_model::mods::AutoCoachGames { competition: c, season, games: 1, automatic: automatic as i32 }),
+        }
+    }
+
     pub fn today_matches(&self) -> Vec<MatchId> {
         self.world.game.days[self.world.game.day as usize].matches.clone()
     }
@@ -148,6 +171,9 @@ impl Sim<'_> {
     /// The part of `f.as()` for one match: `a(true)`, `hg()`, `hi()`, `hf()`, `hh()`.
     pub fn after_match(&mut self, m: MatchId) {
         self.world.game_match_mut(m).played = true;
+        // not in the original: the bonus promised for winning it
+        brasfoot_engine::incentive::settle(self.world, m);
+        self.count_auto_coach(m);
         self.update_records(m);
         prepare_squads(self.world, self.runtime, m);
         self.gate_income(m);
@@ -512,6 +538,11 @@ impl Sim<'_> {
         self.world.player_mut(p).ratings.push(MatchRating { rating, day, match_index: index });
         if self.world.player(p).club.is_some() {
             record_season(self.world, p, record::RATING, club, rating, None);
+            // not in the original: an hour or more in goal or at the back without conceding
+            let back = brasfoot_engine::tables::SLOT_ROLE.get(slot as usize).is_some_and(|r| r[0] <= brasfoot_model::player::position::CENTRE_BACK);
+            if conceded == 0 && minutes >= 60 && back {
+                record_season(self.world, p, record::CLEAN_SHEET, club, 0.0, None);
+            }
         }
         if rating > 0.0 && let Some(c) = competition && self.world.competition(c).class == CompetitionKind::NationalLeague {
             self.league_rating(c, p);

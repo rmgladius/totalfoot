@@ -1,10 +1,5 @@
 # Not in the game: the toasts (crates/app/src/notices.rs) and the support and community screen
 
-## The app's announcements
-notice-discord-title = Chegou o Discord do Brasfoot Next!
-notice-discord-body = Converse com outros jogadores, tire dúvidas, relate bugs e acompanhe as novidades em primeira mão.
-notice-discord-action = Entrar no servidor
-
 ## Contracts of the human club (eg.qr, also as a toast)
 notice-contracts-ending-title = { $count ->
     [one] Contrato terminando
@@ -26,19 +21,9 @@ notice-contracts-action = Ver mensagens
 
 ## Support and community
 support-title = Suporte e comunidade
-support-subtitle = Converse com outros jogadores, relate bugs e sugira ideias
-support-discord-kicker = Comunidade oficial
-support-discord-title = Entre no nosso Discord
-support-discord-desc = O ponto de encontro de quem joga o Brasfoot Next. É o jeito mais rápido de tirar dúvidas, mostrar sua carreira, avisar de um bug e saber das novidades antes de todo mundo.
-support-discord-chip-chat = Bate-papo
-support-discord-chip-bugs = Relatos de bugs
-support-discord-chip-ideas = Sugestões
-support-discord-chip-news = Novidades e atualizações
-support-discord-join = Entrar no servidor
-support-discord-copy = Copiar convite
-support-copied = Copiado para a área de transferência
+support-subtitle = Relate bugs e sugira ideias para o TotalFoot
 
-support-section-channels = Também no GitHub
+support-section-channels = No GitHub
 support-github-title = Issues do jogo
 support-github-desc = Para bugs e sugestões que precisam de acompanhamento. Cada issue fica registrada até ser resolvida.
 support-open-issues = Abrir issues do jogo
@@ -61,8 +46,8 @@ support-guide-3 = Diga onde você joga: no navegador ou no executável (Linux, W
 support-guide-4 = Se puder, mande um print ou grave a tela. Imagens ajudam muito a achar problemas de interface.
 
 support-section-build = Seu jogo
-support-build-details = Brasfoot Next { $version } ({ $platform })
+support-build-details = TotalFoot { $version } ({ $platform })
 support-build-hint = Copie e cole estas informações quando for relatar um problema.
 support-build-copy = Copiar
 support-platform-web = navegador
-support-thanks = O Brasfoot Next é feito com a comunidade. Obrigado por jogar!
+support-thanks = Obrigado por jogar o TotalFoot!

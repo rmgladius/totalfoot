@@ -18,7 +18,8 @@ use crate::career::{Career, CareerError};
 use crate::game_files::GameFiles;
 use crate::motion;
 use crate::patches::Loaded;
-use crate::screens::menu;
+use crate::glyphs;
+use crate::screens::{menu, widgets};
 use crate::theme;
 use crate::screens::controls;
 
@@ -63,17 +64,17 @@ struct CoachStep {
     country: usize,
     /// `Bu`: the clubs of each division without a human coach.
     divisions: Vec<Vec<ClubId>>,
+    /// Not in the original, which shows a list for each division: the division shown.
+    division: usize,
     /// `zu` and the division it was picked from.
     chosen: Option<(usize, ClubId)>,
-    /// `By` and `Bt`
+    /// `By` and `Bt`: a club of the division shown, drawn at the start.
     random: Option<ClubId>,
     random_on: bool,
     /// `uf`
     name: String,
     /// `BD`: a country id.
     nationality: i32,
-    /// `count`: coaches added with "Adicionar e incluir outro".
-    added: usize,
     friendly_tournament: bool,
     error: Option<String>,
 }
@@ -200,7 +201,7 @@ impl NewGameScreen {
             },
             other => other,
         };
-        let width = if matches!(self.step, Step::Coach(_)) { 560.0 } else { 1000.0 };
+        let width = 1000.0;
         menu::page(ui, width, |ui| {
             let mut next = None;
             match &mut self.step {
@@ -344,24 +345,14 @@ impl Settings {
         }).inner
     }
 
-    /// The state leagues, the international competitions and the career's rules.
+    /// The state leagues, the international competitions and the career's rules. Not in the
+    /// original's layout: the competitions in one panel, and each rule on a row with its
+    /// explanation on the mouse.
     fn right_column(&mut self, ui: &mut egui::Ui, t: &Translator) -> bool {
         let conf_states = menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
             self.states(ui, t)
         }).inner;
-        ui.add_space(12.0);
-        menu::panel().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            menu::panel_title(ui, &t.text("initial-settings-section-international", None), |ui| {
-                if controls::button(ui, &t.text("initial-settings-button-preferences", None), controls::Kind::Secondary, true).clicked() {
-                    self.prefs_open = true;
-                }
-            });
-            labelled_check(ui, t, &t.text("initial-settings-checkbox-club-cups", None), &mut self.options.plays_international_clubs, true);
-            ui.add_space(6.0);
-            labelled_check(ui, t, &t.text("initial-settings-checkbox-national-teams", None), &mut self.options.plays_all_national_teams, true);
-        });
         if self.prefs_open {
             let mut open = self.prefs_open;
             let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
@@ -382,21 +373,23 @@ impl Settings {
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
             menu::panel_title(ui, &t.text("initial-settings-section-rules", None), |_| {});
-            menu::field_label(ui, &t.text("initial-settings-section-salary", None));
             let salary = [t.text("initial-settings-radio-monthly", None), t.text("initial-settings-radio-weekly", None)];
-            if let Some(i) = controls::segmented(ui, &salary, if self.options.monthly_salary { 0 } else { 1 }) {
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-salary", None), &t.text("initial-settings-salary-tip", None), &salary, if self.options.monthly_salary { 0 } else { 1 }) {
                 self.options.monthly_salary = i == 0;
             }
-            ui.add_space(10.0);
-            menu::field_label(ui, &t.text("initial-settings-section-strength", None));
+            rule_divider(ui);
             let strength = [t.text("initial-settings-radio-individual", None), t.text("initial-settings-radio-classic", None)];
-            if let Some(i) = controls::segmented(ui, &strength, if self.options.individual_skills { 0 } else { 1 }) {
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-strength", None), &t.text("initial-settings-strength-tip", None), &strength, if self.options.individual_skills { 0 } else { 1 }) {
                 self.options.individual_skills = i == 0;
             }
-            ui.add_space(10.0);
-            menu::field_label(ui, &t.text("initial-settings-section-start-season", None));
+            rule_divider(ui);
+            let coach = [t.text("initial-settings-auto-coach-allowed", None), t.text("initial-settings-auto-coach-off", None)];
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-auto-coach", None), &t.text("initial-settings-auto-coach-tip", None), &coach, if self.options.auto_coach_allowed { 0 } else { 1 }) {
+                self.options.auto_coach_allowed = i == 0;
+            }
+            rule_divider(ui);
             let years: Vec<String> = START_YEARS.iter().map(|y| y.to_string()).collect();
-            if let Some(i) = controls::segmented(ui, &years, self.year) {
+            if let Some(i) = rule_row(ui, &t.text("initial-settings-section-start-season", None), &t.text("initial-settings-start-season-tip", None), &years, self.year) {
                 self.year = i;
             }
         });
@@ -474,56 +467,97 @@ impl Settings {
         None
     }
 
-    /// The state leagues (`Mz`) and the regionals.
+    /// The state leagues (`Mz`), the regionals and the international competitions, in one panel.
     fn states(&mut self, ui: &mut egui::Ui, t: &Translator) -> bool {
         let mut configure = false;
-        menu::panel_title(ui, &t.text("initial-settings-section-states", None), |ui| {
-            configure = controls::button(ui, &t.text("initial-settings-button-configure", None), controls::Kind::Secondary, true).clicked();
+        menu::panel_title(ui, &t.text("initial-settings-section-competitions", None), |ui| {
+            if controls::button(ui, &t.text("initial-settings-button-preferences", None), controls::Kind::Secondary, true).clicked() {
+                self.prefs_open = true;
+            }
+            ui.add_space(6.0);
+            configure = controls::button(ui, &t.text("initial-settings-button-states", None), controls::Kind::Secondary, true).clicked();
         });
-        egui::ScrollArea::vertical().id_salt("states").max_height(96.0).auto_shrink([false, false]).show(ui, |ui| {
-            for state in 0..STATES {
+        menu::field_label(ui, &t.text("initial-settings-section-states", None));
+        // the states in two columns
+        let half = STATES.div_ceil(2);
+        egui::ScrollArea::vertical().id_salt("states").max_height(104.0).auto_shrink([false, false]).show(ui, |ui| {
+            for row in 0..half {
                 let row_rect = ui.available_rect_before_wrap();
                 let row_rect = egui::Rect::from_min_size(row_rect.min, egui::vec2(row_rect.width(), 24.0));
-                if state % 2 == 1 {
+                if row % 2 == 1 {
                     ui.painter().rect_filled(row_rect, 4.0, theme::ROW_ALT);
                 }
-                ui.scope_builder(egui::UiBuilder::new().max_rect(row_rect), |ui| {
-                    ui.horizontal_centered(|ui| {
-                        ui.add_space(8.0);
-                        ui.label(RichText::new(t.text(&format!("state-{state}"), None)).size(12.0));
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_space(12.0);
-                            let teams = t.text("initial-settings-teams-count", Some(&args([("count", self.new_game.state_counts[state])])));
-                            ui.label(RichText::new(teams).size(12.0).color(theme::MUTED));
-                        });
-                    });
-                });
+                let width = row_rect.width() / 2.0;
+                for column in 0..2 {
+                    let state = row + column * half;
+                    if state >= STATES {
+                        continue;
+                    }
+                    let cell = egui::Rect::from_min_size(row_rect.min + egui::vec2(column as f32 * width, 0.0), egui::vec2(width, 24.0));
+                    let p = ui.painter();
+                    p.text(egui::pos2(cell.left() + 8.0, cell.center().y), egui::Align2::LEFT_CENTER, t.text(&format!("state-{state}"), None), theme::regular(12.0), theme::TEXT);
+                    let teams = t.text("initial-settings-teams-count", Some(&args([("count", self.new_game.state_counts[state])])));
+                    p.text(egui::pos2(cell.right() - 12.0, cell.center().y), egui::Align2::RIGHT_CENTER, teams, theme::regular(11.0), theme::MUTED);
+                }
                 ui.allocate_rect(row_rect, egui::Sense::hover());
             }
         });
-        ui.add_space(8.0);
-        labelled_check(ui, t, &t.text("initial-settings-checkbox-play-states", None), &mut self.options.plays_state, true);
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            labelled_check(ui, t, &t.text("initial-settings-checkbox-play-regionals", None), &mut self.options.plays_regionals, true);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                controls::button(ui, &t.text("initial-settings-button-configure", None), controls::Kind::Secondary, false).on_disabled_hover_text(t.text("initial-settings-not-ported", None));
-            });
+        ui.add_space(10.0);
+        ui.columns(2, |cols| {
+            labelled_check(&mut cols[0], t, &t.text("initial-settings-checkbox-play-states", None), &mut self.options.plays_state, true);
+            cols[0].add_space(6.0);
+            labelled_check(&mut cols[0], t, &t.text("initial-settings-checkbox-play-regionals", None), &mut self.options.plays_regionals, true);
+            labelled_check(&mut cols[1], t, &t.text("initial-settings-checkbox-club-cups", None), &mut self.options.plays_international_clubs, true);
+            cols[1].add_space(6.0);
+            labelled_check(&mut cols[1], t, &t.text("initial-settings-checkbox-national-teams", None), &mut self.options.plays_all_national_teams, true);
         });
         configure
     }
+}
+
+/// Not in the original: a rule of the career on one row: its name with an info mark that
+/// explains it on the mouse, the choices on the right. The index clicked.
+fn rule_row(ui: &mut egui::Ui, label: &str, tip: &str, choices: &[String], selected: usize) -> Option<usize> {
+    let mut clicked = None;
+    ui.horizontal(|ui| {
+        ui.set_min_height(34.0);
+        let name = ui.add(egui::Label::new(RichText::new(label).font(theme::bold(13.0)).color(theme::TEXT)).sense(egui::Sense::hover()));
+        ui.add_space(2.0);
+        let info = widgets::icon_glyph(ui, glyphs::INFO, 14.0, theme::MUTED);
+        for r in [name, info] {
+            r.on_hover_ui(|ui| {
+                ui.set_max_width(340.0);
+                ui.label(RichText::new(tip).size(12.5));
+            });
+        }
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            // the choices from the right edge, in their order
+            let width = controls::segmented_width(ui, choices);
+            ui.allocate_ui_with_layout(egui::vec2(width, 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                clicked = controls::segmented(ui, choices, selected);
+            });
+        });
+    });
+    clicked
+}
+
+fn rule_divider(ui: &mut egui::Ui) {
+    let rect = ui.available_rect_before_wrap();
+    let y = rect.top() + 3.0;
+    ui.painter().line_segment([egui::pos2(rect.left(), y), egui::pos2(rect.right(), y)], Stroke::new(1.0, theme::BORDER));
+    ui.add_space(6.0);
 }
 
 impl CoachStep {
     fn new(mut career: Career) -> Self {
         let mut step = CoachStep {
             divisions: Vec::new(),
+            division: 0,
             chosen: None,
             random: None,
             random_on: false,
             name: String::new(),
             nationality: 29,
-            added: 0,
             friendly_tournament: false,
             error: None,
             country: 0,
@@ -540,28 +574,21 @@ impl CoachStep {
         self.career.world.game.league_countries.clone()
     }
 
-    /// `bV.os()` and `ot()`: the country's divisions; the first club of the first division is
-    /// chosen.
+    /// `bV.os()` and `ot()`: the country's divisions; its first division is shown, no club
+    /// picked yet.
     fn show_country(&mut self, index: usize) {
         self.country = index;
         let Some(&country) = self.league_countries().get(index) else { return };
         self.divisions = coach_screen_divisions(&mut self.career.world, country);
-        self.chosen = self.divisions.iter().enumerate().find_map(|(d, clubs)| clubs.first().map(|&c| (d, c)));
+        self.division = self.divisions.iter().position(|d| !d.is_empty()).unwrap_or(0);
+        self.chosen = None;
         self.random_on = false;
         self.random = None;
     }
 
-    /// `bV.ol()`: a division and one of its clubs drawn.
+    /// Not in the original (`bV.ol()` draws a division too): one club of the division shown.
     fn draw_random(&mut self) {
-        let divisions = self.divisions.iter().rposition(|d| !d.is_empty()).map_or(0, |d| d + 1);
-        if divisions == 0 {
-            return;
-        }
-        let d = self.career.runtime.rng.fresh_int(divisions as i32) as usize;
-        let clubs = &self.divisions[d];
-        if clubs.is_empty() {
-            return;
-        }
+        let Some(clubs) = self.divisions.get(self.division).filter(|c| !c.is_empty()) else { return };
         let i = self.career.runtime.rng.fresh_int(clubs.len() as i32) as usize;
         self.random = Some(clubs[i]);
     }
@@ -570,14 +597,14 @@ impl CoachStep {
     fn validate(&self, t: &Translator) -> Option<String> {
         let name = self.name.trim();
         let length = name.chars().count();
-        if name.is_empty() {
+        if self.chosen.is_none() && !self.random_on {
+            Some(t.text("add-human-coach-error-no-team", None))
+        } else if name.is_empty() {
             Some(t.text("add-human-coach-error-name-empty", None))
         } else if length < 2 {
             Some(t.text("add-human-coach-error-name-short", None))
         } else if length > 35 {
             Some(t.text("add-human-coach-error-name-long", None))
-        } else if self.chosen.is_none() && self.random.is_none() {
-            Some(t.text("add-human-coach-error-no-team", None))
         } else {
             None
         }
@@ -585,6 +612,9 @@ impl CoachStep {
 
     /// `bV.or()`: the coach takes the drawn club or the chosen one.
     fn hire(&mut self) {
+        if self.random_on && self.random.is_none() {
+            self.draw_random();
+        }
         let club = if self.random_on { self.random } else { self.chosen.map(|(_, c)| c) };
         if let Some(club) = club {
             let name = self.name.trim().to_owned();
@@ -592,147 +622,35 @@ impl CoachStep {
         }
     }
 
+    /// Not in the original's layout, which has a list for each division and "Adicionar e incluir
+    /// outro" (a second human coach, which the rest of the game does not handle): the country,
+    /// then the division, then the club or a random one of it, on the left; the coach and the
+    /// club taken on the right.
     fn show(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Option<Career> {
         let mut start = false;
-        let title = if self.added == 0 {
-            t.text("add-human-coach-title", None)
-        } else {
-            t.text("add-human-coach-title-n", Some(&args([("number", (self.added + 1).to_string())])))
-        };
-        menu::header(ui, t, &title, &t.text("add-human-coach-subtitle", None), false);
-        let combo_width = (ui.available_width() - 32.0).min(360.0);
-        menu::panel().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            // the country
-            let countries = self.league_countries();
-            let mut picked_country = None;
-            menu::field_label(ui, &t.text("add-human-coach-label-country", None));
-            let id = countries.get(self.country).map(|&c| self.career.world.country(c).country).unwrap_or(-1);
-            egui::ComboBox::from_id_salt("coach-country").width(combo_width).height(300.0).selected_text(country_name(t, id)).show_ui(ui, |ui| {
-                for (i, &c) in countries.iter().enumerate() {
-                    let cid = self.career.world.country(c).country;
-                    ui.horizontal(|ui| {
-                        flag(ui, files, cid, 16.0);
-                        if ui.selectable_label(i == self.country, country_name(t, cid)).clicked() {
-                            picked_country = Some(i);
-                        }
-                    });
-                }
+        menu::header(ui, t, &t.text("add-human-coach-title", None), &t.text("add-human-coach-subtitle", None), false);
+        let wide = ui.available_width() >= 900.0;
+        let right_width = if wide { 360.0 } else { ui.available_width() };
+        let left_width = if wide { ui.available_width() - right_width - 16.0 } else { ui.available_width() };
+        // the page scrolls: the room is the window's, less the header
+        let height = (ui.ctx().content_rect().height() - 190.0).max(420.0);
+        ui.horizontal_top(|ui| {
+            ui.vertical(|ui| {
+                ui.set_width(left_width);
+                self.club_steps(ui, t, files, height);
             });
-            if let Some(i) = picked_country {
-                self.show_country(i);
-            }
-            ui.add_space(12.0);
-            // the divisions
-            let mut picked = None;
-            for d in 0..self.divisions.len() {
-                if self.divisions[d].is_empty() {
-                    continue;
-                }
-                let label = t.text("add-human-coach-label-division", Some(&args([("division", (d + 1).to_string())])));
-                menu::field_label(ui, &label);
-                let clubs = self.divisions[d].clone();
-                let world = &self.career.world;
-                let shown = self.chosen.filter(|&(cd, _)| cd == d).map(|(_, c)| c).or(clubs.first().copied());
-                let text = shown.map(|c| world.club(c).name.clone()).unwrap_or_default();
-                ui.add_enabled_ui(!self.random_on, |ui| {
-                    egui::ComboBox::from_id_salt(("coach-division", d)).width(combo_width).height(300.0).selected_text(text).show_ui(ui, |ui| {
-                        for &c in &clubs {
-                            ui.horizontal(|ui| {
-                                crest_of(ui, files, &world.club(c).file_ref, 18.0);
-                                if ui.selectable_label(shown == Some(c), &world.club(c).name).clicked() {
-                                    picked = Some((d, c));
-                                }
-                            });
-                        }
-                    });
+            if wide {
+                ui.add_space(16.0);
+                ui.vertical(|ui| {
+                    ui.set_width(right_width);
+                    start = self.coach_panel(ui, t, files);
                 });
-                ui.add_space(8.0);
             }
-            if let Some(p) = picked {
-                // bV.cW(int), bV.ou()
-                self.chosen = Some(p);
-                self.random_on = false;
-                self.error = None;
-            }
-            let mut on = self.random_on;
-            labelled_check(ui, t, &t.text("add-human-coach-checkbox-random-team", None), &mut on, true);
-            if on != self.random_on {
-                self.random_on = on;
-                if on {
-                    self.draw_random();
-                }
-            }
-            ui.add_space(14.0);
-            menu::field_label(ui, &t.text("add-human-coach-label-name", None));
-            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(combo_width).char_limit(40).font(theme::regular(14.0)).margin(egui::vec2(10.0, 8.0)));
+        });
+        if !wide {
             ui.add_space(12.0);
-            menu::field_label(ui, &t.text("add-human-coach-label-nationality", None));
-            let mut nationality = self.nationality;
-            egui::ComboBox::from_id_salt("coach-nationality").width(combo_width).height(260.0).selected_text(country_name(t, nationality)).show_ui(ui, |ui| {
-                let mut all: Vec<(String, i32)> = countries::COUNTRIES.iter().map(|c| (country_name(t, c.id), c.id)).collect();
-                all.sort_by(|a, b| collate(&a.0).cmp(&collate(&b.0)));
-                for (name, id) in all {
-                    ui.horizontal(|ui| {
-                        flag(ui, files, id, 16.0);
-                        if ui.selectable_label(id == nationality, name).clicked() {
-                            nationality = id;
-                        }
-                    });
-                }
-            });
-            self.nationality = nationality;
-        });
-        ui.add_space(12.0);
-        // the club the coach takes
-        menu::panel().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            menu::field_label(ui, &t.text("add-human-coach-label-selected-team", None));
-            ui.horizontal(|ui| {
-                if self.random_on {
-                    ui.label(RichText::new(t.text("add-human-coach-selected-random", None)).font(theme::bold(18.0)));
-                } else if let Some((_, c)) = self.chosen {
-                    let club = self.career.world.club(c);
-                    crest_of(ui, files, &club.file_ref, 36.0);
-                    ui.add_space(6.0);
-                    ui.label(RichText::new(&club.name).font(theme::bold(18.0)));
-                }
-            });
-        });
-        ui.add_space(10.0);
-        labelled_check(ui, t, &t.text("add-human-coach-friendly-tournament", None), &mut self.friendly_tournament, true);
-        ui.add_space(10.0);
-        if let Some(e) = &self.error {
-            menu::error(ui, e);
+            start = self.coach_panel(ui, t, files);
         }
-        ui.horizontal(|ui| {
-            if controls::button(ui, &t.text("add-human-coach-button-add-another", None), controls::Kind::Secondary, true).clicked() {
-                // bV.om()
-                match self.validate(t) {
-                    None => {
-                        self.hire();
-                        self.added += 1;
-                        self.name.clear();
-                        let index = self.country;
-                        self.show_country(index);
-                        self.error = None;
-                    }
-                    Some(e) => self.error = Some(e),
-                }
-            }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if controls::button(ui, &t.text("add-human-coach-button-start", None), controls::Kind::Primary, true).clicked() {
-                    // bV.oq(), then bV.pl() (the friendly tournament of a.jH) or bV.AB()
-                    match self.validate(t) {
-                        None => {
-                            self.hire();
-                            start = true;
-                        }
-                        Some(e) => self.error = Some(e),
-                    }
-                }
-            });
-        });
         ui.add_space(32.0);
         if start {
             let mut career = std::mem::replace(&mut self.career, Career::empty());
@@ -750,6 +668,219 @@ impl CoachStep {
         }
         None
     }
+
+    /// The country, the division and the club, each a step.
+    fn club_steps(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, height: f32) {
+        menu::panel().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.set_min_height(height);
+            // 1. the country
+            step_title(ui, 1, &t.text("add-human-coach-label-country", None));
+            let countries = self.league_countries();
+            let mut picked_country = None;
+            let id = countries.get(self.country).map(|&c| self.career.world.country(c).country).unwrap_or(-1);
+            ui.horizontal(|ui| {
+                flag(ui, files, id, 22.0);
+                ui.add_space(4.0);
+                egui::ComboBox::from_id_salt("coach-country").width(300.0).height(300.0).selected_text(country_name(t, id)).show_ui(ui, |ui| {
+                    for (i, &c) in countries.iter().enumerate() {
+                        let cid = self.career.world.country(c).country;
+                        ui.horizontal(|ui| {
+                            flag(ui, files, cid, 16.0);
+                            if ui.selectable_label(i == self.country, country_name(t, cid)).clicked() {
+                                picked_country = Some(i);
+                            }
+                        });
+                    }
+                });
+            });
+            if let Some(i) = picked_country {
+                self.show_country(i);
+            }
+            ui.add_space(16.0);
+            // 2. the division
+            step_title(ui, 2, &t.text("add-human-coach-label-division-step", None));
+            let shown: Vec<usize> = (0..self.divisions.len()).filter(|&d| !self.divisions[d].is_empty()).collect();
+            let names: Vec<String> = shown.iter().map(|&d| t.text("add-human-coach-label-division", Some(&args([("division", (d + 1).to_string())])))).collect();
+            let at = shown.iter().position(|&d| d == self.division).unwrap_or(0);
+            if let Some(i) = controls::segmented(ui, &names, at) {
+                self.division = shown[i];
+                self.random = None;
+                if self.chosen.is_some_and(|(d, _)| d != self.division) {
+                    self.chosen = None;
+                }
+            }
+            ui.add_space(16.0);
+            // 3. the club, or a random one
+            step_title(ui, 3, &t.text("add-human-coach-label-team-step", None));
+            let clubs = self.divisions.get(self.division).cloned().unwrap_or_default();
+            let mut picked: Option<Option<ClubId>> = None;
+            let room = (height - 190.0).max(160.0);
+            egui::ScrollArea::vertical().id_salt("coach-clubs").auto_shrink([false, false]).max_height(room).show(ui, |ui| {
+                // as many columns as fit, the cards stretched to the edge
+                let gap = 8.0;
+                let full = ui.available_width() - 2.0;
+                let columns = ((full + gap) / (160.0 + gap)).floor().max(1.0);
+                let card = egui::vec2((full - gap * (columns - 1.0)) / columns, 52.0);
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing = egui::vec2(gap, gap);
+                    let random = club_card(ui, files, None, &t.text("add-human-coach-random-card", None), self.random_on, card);
+                    if random.clicked() {
+                        picked = Some(None);
+                    }
+                    random.on_hover_text(t.text("add-human-coach-random-tip", None));
+                    for &c in &clubs {
+                        let club = self.career.world.club(c);
+                        let on = !self.random_on && self.chosen.is_some_and(|(_, x)| x == c);
+                        if club_card(ui, files, Some(&club.file_ref), &club.name, on, card).clicked() {
+                            picked = Some(Some(c));
+                        }
+                    }
+                });
+            });
+            match picked {
+                Some(Some(c)) => {
+                    // bV.cW(int), bV.ou()
+                    self.chosen = Some((self.division, c));
+                    self.random_on = false;
+                    self.error = None;
+                }
+                Some(None) => {
+                    self.random_on = true;
+                    self.random = None;
+                    self.chosen = None;
+                    self.error = None;
+                }
+                None => {}
+            }
+        });
+    }
+
+    /// The coach's name and nationality, the club taken and the start. True to start.
+    fn coach_panel(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> bool {
+        let mut start = false;
+        // the club taken
+        menu::panel().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            menu::field_label(ui, &t.text("add-human-coach-label-selected-team", None));
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.set_min_height(48.0);
+                if self.random_on {
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(44.0, 44.0), egui::Sense::hover());
+                    ui.painter().circle_filled(rect.center(), 20.0, theme::CARD);
+                    ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, "?", theme::bold(22.0), theme::STAR);
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(t.text("add-human-coach-selected-random", None)).font(theme::bold(17.0)));
+                        let division = t.text("add-human-coach-label-division", Some(&args([("division", (self.division + 1).to_string())])));
+                        ui.label(RichText::new(division).size(12.0).color(theme::MUTED));
+                    });
+                } else if let Some((d, c)) = self.chosen {
+                    let club = self.career.world.club(c);
+                    crest_of(ui, files, &club.file_ref, 44.0);
+                    ui.add_space(8.0);
+                    ui.vertical(|ui| {
+                        ui.label(RichText::new(&club.name).font(theme::bold(17.0)));
+                        let division = t.text("add-human-coach-label-division", Some(&args([("division", (d + 1).to_string())])));
+                        ui.label(RichText::new(division).size(12.0).color(theme::MUTED));
+                    });
+                } else {
+                    ui.label(RichText::new(t.text("add-human-coach-none-yet", None)).size(13.0).color(theme::MUTED));
+                }
+            });
+        });
+        ui.add_space(12.0);
+        menu::panel().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            menu::panel_title(ui, &t.text("add-human-coach-section-coach", None), |_| {});
+            let width = ui.available_width();
+            menu::field_label(ui, &t.text("add-human-coach-label-name", None));
+            ui.add(egui::TextEdit::singleline(&mut self.name).desired_width(width).char_limit(40).font(theme::regular(14.0)).margin(egui::vec2(10.0, 8.0)));
+            ui.add_space(12.0);
+            menu::field_label(ui, &t.text("add-human-coach-label-nationality", None));
+            let mut nationality = self.nationality;
+            ui.horizontal(|ui| {
+                flag(ui, files, nationality, 20.0);
+                ui.add_space(4.0);
+                egui::ComboBox::from_id_salt("coach-nationality").width(width - 32.0).height(260.0).selected_text(country_name(t, nationality)).show_ui(ui, |ui| {
+                    let mut all: Vec<(String, i32)> = countries::COUNTRIES.iter().map(|c| (country_name(t, c.id), c.id)).collect();
+                    all.sort_by(|a, b| collate(&a.0).cmp(&collate(&b.0)));
+                    for (name, id) in all {
+                        ui.horizontal(|ui| {
+                            flag(ui, files, id, 16.0);
+                            if ui.selectable_label(id == nationality, name).clicked() {
+                                nationality = id;
+                            }
+                        });
+                    }
+                });
+            });
+            self.nationality = nationality;
+            ui.add_space(14.0);
+            labelled_check(ui, t, &t.text("add-human-coach-friendly-tournament", None), &mut self.friendly_tournament, true);
+        });
+        ui.add_space(12.0);
+        if let Some(e) = &self.error {
+            menu::error(ui, e);
+            ui.add_space(6.0);
+        }
+        // a row of its own: the button right under the panels
+        ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 36.0), egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if controls::button(ui, &t.text("add-human-coach-button-start", None), controls::Kind::Primary, true).clicked() {
+                // bV.oq(), then bV.pl() (the friendly tournament of a.jH) or bV.AB()
+                match self.validate(t) {
+                    None => {
+                        self.hire();
+                        start = true;
+                    }
+                    Some(e) => self.error = Some(e),
+                }
+            }
+        });
+        start
+    }
+}
+
+/// A step's number in a circle and its title.
+fn step_title(ui: &mut egui::Ui, number: usize, text: &str) {
+    ui.horizontal(|ui| {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
+        ui.painter().circle_filled(rect.center(), 11.0, theme::ACCENT);
+        ui.painter().text(rect.center(), egui::Align2::CENTER_CENTER, number.to_string(), theme::bold(12.0), Color32::WHITE);
+        ui.add_space(4.0);
+        ui.label(RichText::new(text).font(theme::bold(14.0)));
+    });
+    ui.add_space(8.0);
+}
+
+/// A club to pick (its crest and name), or the random one (no crest, a question mark).
+fn club_card(ui: &mut egui::Ui, files: &GameFiles, crest: Option<&str>, name: &str, on: bool, size: egui::Vec2) -> egui::Response {
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
+    let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
+    let fill = if on { theme::SELECTION } else { motion::mix(theme::CARD, theme::HOVER, hover) };
+    let p = ui.painter();
+    p.rect_filled(rect, 8.0, fill);
+    p.rect_stroke(rect, 8.0, Stroke::new(if on { 2.0 } else { 1.0 }, if on { theme::ACCENT } else { theme::BORDER }), egui::StrokeKind::Inside);
+    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 26.0, rect.center().y), egui::vec2(32.0, 32.0));
+    match crest.and_then(|c| files.crest(ui.ctx(), c)) {
+        Some(uri) => {
+            egui::Image::new(uri).fit_to_exact_size(icon.size()).paint_at(ui, icon);
+        }
+        None => {
+            p.circle_filled(icon.center(), 15.0, theme::PANEL_HIGH);
+            p.text(icon.center(), egui::Align2::CENTER_CENTER, if crest.is_none() { "?" } else { "" }, theme::bold(17.0), theme::STAR);
+        }
+    }
+    let room = egui::Rect::from_min_max(egui::pos2(rect.left() + 48.0, rect.top()), egui::pos2(rect.right() - 6.0, rect.bottom()));
+    let mut job = egui::text::LayoutJob::simple(name.to_owned(), theme::bold(12.5), theme::TEXT, room.width());
+    job.wrap.max_rows = 2;
+    let galley = ui.painter().layout_job(job);
+    ui.painter().galley(egui::pos2(room.left(), room.center().y - galley.size().y / 2.0), galley, theme::TEXT);
+    if response.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+    }
+    response
 }
 
 /// A name for sorting by the reader's alphabet: accents fold onto their letter.

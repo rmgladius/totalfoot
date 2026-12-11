@@ -225,6 +225,15 @@ impl Sim<'_> {
     /// `f.jw()`: the Finalíssima's two clubs, the champions of the Euro and of the Copa
     /// América, when there are.
     pub(crate) fn finalissima_places(&mut self) {
+        // not in the original: the game's data brings the Finalíssima (f.K: kind 13), the port's
+        // new games and the saves made from them do not; it is made here, so that the champions
+        // of the Euro and of the Copa América meet the year after
+        if self.world.game.finalissima.is_none() {
+            let cup = brasfoot_model::saved::Competition { class: brasfoot_model::saved::CompetitionKind::Finalissima, kind: 13, ..Default::default() };
+            let id = CompetitionId(self.world.competitions.len() as u32);
+            self.world.competitions.push(cup);
+            self.world.game.finalissima = Some(id);
+        }
         let g = &self.world.game;
         let (Some(fin), euro, copa) = (g.finalissima, g.european_championship, g.copa_america) else { return };
         if let Some(champion) = euro.and_then(|c| self.champion_now(c)) {

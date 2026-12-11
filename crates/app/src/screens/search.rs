@@ -5,7 +5,7 @@
 use brasfoot_i18n::{Translator, args};
 use brasfoot_model::countries;
 use brasfoot_model::ids::PlayerId;
-use brasfoot_model::player::{Role, attribute};
+use brasfoot_model::player::{Role, StarLevel, attribute};
 use brasfoot_model::world::World;
 use brasfoot_simulation::player_search::{PlayerFilter, VALUE_BANDS};
 use eframe::egui::{self, Stroke};
@@ -62,6 +62,8 @@ pub struct SearchState {
     playing_in: Option<usize>,
     star: bool,
     world_class: bool,
+    /// Not in the original: silver stars only.
+    silver: bool,
     for_sale: bool,
     for_loan: bool,
     /// `uK`; `None` before the first search.
@@ -89,6 +91,7 @@ impl Default for SearchState {
             playing_in: None,
             star: false,
             world_class: false,
+            silver: false,
             for_sale: false,
             for_loan: false,
             results: None,
@@ -129,6 +132,7 @@ impl SearchState {
             playing_in: self.playing_in,
             star: self.star,
             world_class: self.world_class,
+            silver: self.silver,
             for_loan: self.for_loan,
             for_sale: self.for_sale,
             ..PlayerFilter::default()
@@ -283,9 +287,11 @@ fn filters(s: &mut CareerScreen, state: &mut SearchState, ui: &mut egui::Ui, t: 
         combo(ui, "search-playing-in", t, &mut state.playing_in, &leagues);
         ui.add_space(8.0);
         ui.columns(2, |cols| {
+            // not in the original: the silver star, the stars on the left, the market on the right
+            toggle(&mut cols[0], &t.text("player-search-check-silver", None), &mut state.silver);
             toggle(&mut cols[0], &t.text("player-search-check-star", None), &mut state.star);
-            toggle(&mut cols[1], &t.text("player-search-check-world-top", None), &mut state.world_class);
-            toggle(&mut cols[0], &t.text("player-search-check-for-sale", None), &mut state.for_sale);
+            toggle(&mut cols[0], &t.text("player-search-check-world-top", None), &mut state.world_class);
+            toggle(&mut cols[1], &t.text("player-search-check-for-sale", None), &mut state.for_sale);
             toggle(&mut cols[1], &t.text("player-search-check-loan", None), &mut state.for_loan);
         });
     });
@@ -472,9 +478,14 @@ fn results(s: &mut CareerScreen, state: &mut SearchState, ui: &mut egui::Ui, t: 
             }
             let cell = next();
             let mut name_x = cell.left() + 4.0;
-            if pl.star || pl.world_class {
-                widgets::paint_star(ui, files, egui::Rect::from_center_size(egui::pos2(name_x + 6.0, cell.center().y), egui::vec2(12.0, 12.0)), pl.star, pl.world_class);
+            if pl.star_level() != StarLevel::None {
+                widgets::paint_star(ui, files, egui::Rect::from_center_size(egui::pos2(name_x + 6.0, cell.center().y), egui::vec2(12.0, 12.0)), pl.star_level());
                 name_x += 16.0;
+            }
+            let cups = widgets::world_cups(world, p);
+            if cups > 0 {
+                widgets::paint_world_cup(&painter, egui::Rect::from_center_size(egui::pos2(name_x + 6.0, cell.center().y), egui::vec2(12.0, 12.0)), cups);
+                name_x += 15.0;
             }
             painter.with_clip_rect(cell.shrink2(egui::vec2(2.0, 0.0))).text(egui::pos2(name_x, cell.center().y), egui::Align2::LEFT_CENTER, &pl.name, theme::regular(12.0), theme::TEXT);
             let cell = next();

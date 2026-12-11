@@ -5,7 +5,7 @@
 
 use brasfoot_model::countries;
 use brasfoot_model::ids::{ClubId, PlayerId};
-use brasfoot_model::player::attribute;
+use brasfoot_model::player::{StarLevel, attribute};
 use brasfoot_model::rng::java_round;
 use brasfoot_model::saved::Player;
 
@@ -674,24 +674,30 @@ impl Sim<'_> {
             12..=17 => 400,
             _ => 366,
         };
-        if player.star {
-            factor = if level >= 22 && confederation == 0 {
-                factor * 3
-            } else if level >= 21 && confederation == 0 {
-                factor * 2
-            } else {
-                java_round(1.7 * factor as f64) as i32
-            };
-        }
-        if player.world_class {
-            factor = java_round(1.6 * factor as f64) as i32;
-        }
+        // not in the original: the star goes on the whole value further down (the original
+        // multiplies this factor before the age: a star x1.7 to x3, a world-class one x1.6 more)
+        let top = if level >= 22 && confederation == 0 {
+            2
+        } else if level >= 21 && confederation == 0 {
+            1
+        } else {
+            0
+        };
+        let star_share = match player.star_level() {
+            StarLevel::WorldClass => [2.2, 2.8, 3.4][top],
+            StarLevel::Star => [1.6, 1.75, 1.9][top],
+            StarLevel::Silver => 1.3,
+            StarLevel::None => 1.0,
+        };
         if player.position == 4 {
             factor = java_round(1.3 * factor as f64) as i32;
         }
         if player.status == 1 {
             factor = java_round(factor as f64 + 0.2 * factor as f64) as i32;
         }
+        // not in the original: a world champion is worth more, the more titles the more
+        let cups = brasfoot_model::mods::world_cups_won(&self.world.mods, p);
+        let cup_share = crate::national_job::WORLD_CUP_VALUE[cups.min(crate::national_job::WORLD_CUP_VALUE.len() - 1)];
         let season = self.world.season();
         let player = self.world.player_mut(p);
         if player.age < 16 {
@@ -714,6 +720,14 @@ impl Sim<'_> {
             factor = 60;
         }
         let mut value = squared.wrapping_mul(factor);
+        if star_share > 1.0 {
+            // not in the original: silver +30%, star +60% to +90%, world class +120% to +240%,
+            // the most in the strongest leagues of Europe
+            value = (value as f64 * star_share).round().min(i32::MAX as f64) as i32;
+        }
+        if cup_share > 1.0 {
+            value = (value as f64 * cup_share).round().min(i32::MAX as f64) as i32;
+        }
         let signed = player.signed_season;
         if player.youth {
             value = (java_round(value as f64 * 0.03) as i32).wrapping_mul(player.potential);

@@ -298,6 +298,15 @@ TRANSIENT = {
 # Fields the new game adds to a saved class: (Rust name, Rust type, doc). They are absent from
 # imported saves and default there.
 EXTRA = {
+    "best.k": [
+        ("tackles", "i32", "The balls he won back for his side, for the new game's awards of the defenders and the midfielders."),
+        ("clean_sheets", "i32", "The matches he played an hour or more in goal or at the back without his side conceding, for the new game's awards."),
+    ],
+    "best.F": [
+        ("silver_star", "bool", "A silver star, the step under a star the new game gives to the places after the stars in the season's awards."),
+        ("star_since", "i32", "The season in which the player reached his star, silver star or world class, for the new game's step up when he earns another one in a later season."),
+        ("club_match_energy", "Option<i32>", "His energy at the end of his last match for his club, from which he joins his national team."),
+    ],
     "best.ah": [
         ("classic_rivals", "Vec<String>", "The club ids of its classic derbies, from a data pack (`rivals` in its `club.toml`); the original's are a fixed table of team files (`I.ic()`)."),
     ],
@@ -307,6 +316,9 @@ EXTRA = {
         ("competition", "Option<CompetitionId>", "The competition a message the new game sent names, where the original writes its name in the text."),
         ("money", "Option<i64>", "The amount a message the new game sent names, where the original writes it out in the text."),
         ("confederation", "Option<i32>", "The confederation (`ah.gg()`) of a continental title the new game congratulates, whose cup the original names in the text."),
+        ("round", "Option<i32>", "The knockout round won (an index of the stage's rounds) whose prize a message the new game sent names; the original does not name it."),
+        ("place", "Option<i32>", "The final place in a league whose prize a message the new game sent names; the original does not name it."),
+        ("game", "Option<MatchId>", "The friendly of the national team a message the new game sent tells of."),
     ],
 }
 

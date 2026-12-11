@@ -262,12 +262,14 @@ impl Sim<'_> {
         let r = &self.world.stage(stage).rounds[index];
         let prize = self.round_prize(stage, r.kind, r.round);
         self.world.stage_mut(stage).rounds[index].prize = prize;
+        // not in the original: less with the automatic coach
+        let prize = self.world.auto_coach_prize(winner, self.world.stage(stage).competition, prize as i64) as i32;
         if prize > 0 && (self.world.club(winner).human || self.world.mods.smart_ai) {
             self.world.club_earning(winner, prize, 3);
             if let Some(coach) = self.world.club(winner).coach
                 && self.world.coach(coach).human
             {
-                let about = brasfoot_engine::messages::Composed { stage: Some(stage), money: Some(prize as i64), ..Default::default() };
+                let about = brasfoot_engine::messages::Composed { stage: Some(stage), money: Some(prize as i64), round: Some(index as i32), ..Default::default() };
                 brasfoot_engine::messages::send_composed(self.world, coach, 26, 79, about);
             }
         }

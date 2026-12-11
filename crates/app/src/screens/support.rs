@@ -6,12 +6,13 @@ use brasfoot_i18n::{Translator, args};
 use eframe::egui::{self, Color32, RichText, Stroke, vec2};
 
 use crate::Navigation;
-use crate::notices::{self, DISCORD_BLURPLE, DISCORD_URL};
+use crate::notices;
 use crate::screens::{menu, widgets};
 use crate::{glyphs, motion, theme};
 
-const ISSUES_URL: &str = "https://github.com/Brasfoot-Next/brasfoot-next/issues";
-const DATABASE_ISSUES_URL: &str = "https://github.com/Brasfoot-Next/database/issues";
+// Not the project's: TotalFoot's repositories
+const ISSUES_URL: &str = "https://github.com/rmgladius/totalfoot/issues";
+const DATABASE_ISSUES_URL: &str = "https://github.com/rmgladius/totalfoot-database/issues";
 const GITHUB_GRAY: Color32 = Color32::from_rgb(0xc9, 0xd1, 0xd9);
 const DATA_GREEN: Color32 = Color32::from_rgb(0x10, 0xb9, 0x81);
 
@@ -29,7 +30,6 @@ impl SupportScreen {
             if menu::header(ui, t, &t.text("support-title", None), &t.text("support-subtitle", None), true) {
                 navigation = Navigation::Opening;
             }
-            discord_hero(ui, t);
 
             menu::section(ui, &t.text("support-section-channels", None));
             columns(ui, 2, |ui, i| match i {
@@ -73,49 +73,6 @@ impl SupportScreen {
         });
         navigation
     }
-}
-
-/// The Discord invitation, the biggest thing on the page.
-fn discord_hero(ui: &mut egui::Ui, t: &Translator) {
-    let frame = egui::Frame::new()
-        .fill(DISCORD_BLURPLE.gamma_multiply(0.16))
-        .stroke(Stroke::new(1.0, DISCORD_BLURPLE.gamma_multiply(0.6)))
-        .corner_radius(16)
-        .inner_margin(egui::Margin::symmetric(24, 22));
-    frame.show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            let (badge, _) = ui.allocate_exact_size(vec2(72.0, 72.0), egui::Sense::hover());
-            ui.painter().rect_filled(badge, 18.0, DISCORD_BLURPLE);
-            widgets::paint_icon(ui.painter(), badge.shrink(14.0), glyphs::DISCORD, Color32::WHITE);
-            ui.add_space(14.0);
-            ui.vertical(|ui| {
-                ui.spacing_mut().item_spacing.y = 6.0;
-                ui.label(RichText::new(t.text("support-discord-kicker", None).to_uppercase()).font(theme::bold(11.0)).color(Color32::from_rgb(0xa5, 0xad, 0xff)));
-                ui.label(RichText::new(t.text("support-discord-title", None)).font(theme::bold(22.0)).color(theme::TEXT));
-                ui.label(RichText::new(t.text("support-discord-desc", None)).font(theme::regular(13.5)).color(theme::TEXT));
-            });
-        });
-        ui.add_space(14.0);
-        ui.horizontal_wrapped(|ui| {
-            ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
-            for key in ["support-discord-chip-chat", "support-discord-chip-bugs", "support-discord-chip-ideas", "support-discord-chip-news"] {
-                chip(ui, &t.text(key, None));
-            }
-        });
-        ui.add_space(16.0);
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 10.0;
-            if filled_button(ui, glyphs::DISCORD, &t.text("support-discord-join", None), DISCORD_BLURPLE).clicked() {
-                ui.ctx().open_url(egui::OpenUrl::new_tab(DISCORD_URL));
-            }
-            if outline_button(ui, glyphs::COPY, &t.text("support-discord-copy", None)).clicked() {
-                ui.ctx().copy_text(DISCORD_URL.to_owned());
-                notices::push(notices::Notice::new(notices::Kind::Success, notices::Text::key("support-copied")).body(notices::Text::Plain(DISCORD_URL.to_owned())));
-            }
-            ui.label(RichText::new(DISCORD_URL.trim_start_matches("https://")).font(theme::regular(12.0)).color(theme::MUTED));
-        });
-    });
 }
 
 /// `count` columns of the same width, each filled by `add(ui, index)`.
@@ -204,21 +161,7 @@ fn icon_badge(ui: &mut egui::Ui, glyph: &str, color: Color32, size: f32) {
     widgets::paint_icon(ui.painter(), rect.shrink(size * 0.22), glyph, color);
 }
 
-fn chip(ui: &mut egui::Ui, text: &str) {
-    egui::Frame::new()
-        .fill(Color32::from_white_alpha(10))
-        .stroke(Stroke::new(1.0, DISCORD_BLURPLE.gamma_multiply(0.45)))
-        .corner_radius(20)
-        .inner_margin(egui::Margin::symmetric(10, 4))
-        .show(ui, |ui| {
-            ui.label(RichText::new(text).font(theme::regular(12.0)).color(theme::TEXT));
-        });
-}
 
-/// A button with an icon, filled with `color`.
-fn filled_button(ui: &mut egui::Ui, glyph: &str, text: &str, color: Color32) -> egui::Response {
-    icon_button(ui, glyph, text, Some(color))
-}
 
 /// A button with an icon, as a card with a border.
 fn outline_button(ui: &mut egui::Ui, glyph: &str, text: &str) -> egui::Response {

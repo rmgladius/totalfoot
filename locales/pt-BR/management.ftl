@@ -74,7 +74,7 @@ management-games-percent = { $value }%
 management-games-shots-value = { $shots } ({ $target })
 management-games-strengths = { $mine } x { $theirs }
 
-management-staff-off = A comissão técnica está desligada em História > Configurações do mod: sem salários, e a análise de desempenho vem completa.
+management-staff-off = A comissão técnica está desligada em História > Configurações do mod: sem salários, a análise de desempenho vem completa e não há médico.
 management-staff-vacant = Vago
 management-staff-since = { $salary } por mês · desde { $year }
 management-staff-today = Hoje:
@@ -165,6 +165,7 @@ management-fans-effect = { $sign }{ $value }
 findings-role-analyst = analista de desempenho
 findings-role-assistant = auxiliar técnico
 findings-role-fitness-coach = preparador físico
+findings-role-doctor = médico
 findings-locked-title = Precisa de { $role } nível { $level }
 findings-locked-text = Libera: { $what }.
 findings-unlock-analyst-stats = estatísticas de ataque e defesa, com tendência

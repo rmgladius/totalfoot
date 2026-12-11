@@ -607,6 +607,15 @@ pub struct Player {
     pub country: i32,
     /// `status`
     pub status: i32,
+    /// A silver star, the step under a star the new game gives to the places after the stars in the season's awards. Not in the original save.
+    #[serde(default)]
+    pub silver_star: bool,
+    /// The season in which the player reached his star, silver star or world class, for the new game's step up when he earns another one in a later season. Not in the original save.
+    #[serde(default)]
+    pub star_since: i32,
+    /// His energy at the end of his last match for his club, from which he joins his national team. Not in the original save.
+    #[serde(default)]
+    pub club_match_energy: Option<i32>,
 }
 
 /// The Java field initialisers of `best.F`.
@@ -677,6 +686,9 @@ impl Player {
             career_games: Default::default(),
             country: Default::default(),
             status: Default::default(),
+            silver_star: Default::default(),
+            star_since: Default::default(),
+            club_match_energy: Default::default(),
         }
     }
 }
@@ -754,6 +766,12 @@ pub struct SeasonStats {
     pub injuries: i32,
     /// `ce`
     pub rated_games: i32,
+    /// The balls he won back for his side, for the new game's awards of the defenders and the midfielders. Not in the original save.
+    #[serde(default)]
+    pub tackles: i32,
+    /// The matches he played an hour or more in goal or at the back without his side conceding, for the new game's awards. Not in the original save.
+    #[serde(default)]
+    pub clean_sheets: i32,
 }
 
 /// The Java field initialisers of `best.k`.
@@ -780,6 +798,8 @@ impl SeasonStats {
             assists: Default::default(),
             injuries: Default::default(),
             rated_games: Default::default(),
+            tackles: Default::default(),
+            clean_sheets: Default::default(),
         }
     }
 }
@@ -1370,6 +1390,15 @@ pub struct Message {
     /// The confederation (`ah.gg()`) of a continental title the new game congratulates, whose cup the original names in the text. Not in the original save.
     #[serde(default)]
     pub confederation: Option<i32>,
+    /// The knockout round won (an index of the stage's rounds) whose prize a message the new game sent names; the original does not name it. Not in the original save.
+    #[serde(default)]
+    pub round: Option<i32>,
+    /// The final place in a league whose prize a message the new game sent names; the original does not name it. Not in the original save.
+    #[serde(default)]
+    pub place: Option<i32>,
+    /// The friendly of the national team a message the new game sent tells of. Not in the original save.
+    #[serde(default)]
+    pub game: Option<MatchId>,
 }
 
 /// The Java field initialisers of `components.as`.
@@ -1406,6 +1435,9 @@ impl Message {
             competition: Default::default(),
             money: Default::default(),
             confederation: Default::default(),
+            round: Default::default(),
+            place: Default::default(),
+            game: Default::default(),
         }
     }
 }

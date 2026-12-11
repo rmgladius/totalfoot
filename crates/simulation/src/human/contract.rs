@@ -80,6 +80,39 @@ pub fn sign(world: &mut World, p: PlayerId, salary: i32, duration: usize) {
     player.salary = salary;
 }
 
+/// Not in the original: the salary `p` signs for `duration` without haggling, the least he
+/// accepts ([`least_accepted`]) up to the limit, as "Sim" on "Salário recusado" signs it. None
+/// for a player without a salary.
+pub fn renewal_salary(world: &World, p: PlayerId, duration: usize) -> Option<i32> {
+    if world.player(p).salary <= 0 {
+        return None;
+    }
+    Some(least_accepted(world, p, duration).min(salary_limit(world, p)).max(1))
+}
+
+/// Not in the original: the players of the squad whose contract the club can renew, those on
+/// loan from another club left out.
+pub fn renewable(world: &World, club: ClubId) -> Vec<PlayerId> {
+    let borrowed = |p: PlayerId| world.game.loans.iter().any(|l| l.player == Some(p) && l.owner.is_some_and(|o| o != club));
+    world.club(club).squad.iter().copied().filter(|&p| !borrowed(p) && world.player(p).salary > 0).collect()
+}
+
+/// Not in the original: every player of `players` signs for `duration` at his
+/// [`renewal_salary`], the time added to the end of his contract, or to today when it has
+/// ended. Returns those who signed.
+pub fn renew_all(world: &mut World, players: &[PlayerId], duration: usize) -> Vec<PlayerId> {
+    let today = world.today_millis();
+    let mut signed = Vec::new();
+    for &p in players {
+        let Some(salary) = renewal_salary(world, p, duration) else { continue };
+        let player = world.player_mut(p);
+        player.contract_until = player.contract_until.max(today);
+        sign(world, p, salary, duration);
+        signed.push(p);
+    }
+    signed
+}
+
 /// What the main screen told the human about his squad's contracts ([`main_screen_checks`]).
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct ContractNotes {
@@ -150,6 +183,18 @@ mod tests {
             world.club_mut(club).squad.push(PlayerId(i as u32));
         }
         (world, club, ids)
+    }
+
+    #[test]
+    fn renewing_everyone_adds_the_time_at_the_salary_each_accepts() {
+        // one ends in 20 days (accepts 3% less for a year), one in 400 (asks 12% more), one
+        // asks more than his limit, one ended 10 days ago
+        let (mut world, club, ids) = world_with(&[(1_000, 40_000, 20), (1_000, 40_000, 400), (9_500, 40_000, 400), (2_000, 40_000, -10)]);
+        let players = renewable(&world, club);
+        assert_eq!(players, ids);
+        assert_eq!(renew_all(&mut world, &players, 1), ids);
+        let got: Vec<(i32, i64)> = ids.iter().map(|&p| (world.player(p).salary, world.player(p).contract_until / DAY)).collect();
+        assert_eq!(got, vec![(970, 385), (1_120, 765), (10_000, 765), (1_940, 365)]);
     }
 
     #[test]

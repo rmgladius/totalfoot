@@ -73,11 +73,9 @@ fn backdrop(p: &Painter, rect: Rect) {
 /// The app's name with its mark, centered.
 pub fn brand(ui: &mut egui::Ui, t: &Translator, subtitle: Option<&str>) {
     ui.vertical_centered(|ui| {
-        let (rect, _) = ui.allocate_exact_size(vec2(64.0, 64.0), egui::Sense::hover());
-        ui.painter().circle_filled(rect.center(), 32.0, theme::ACCENT.gamma_multiply(0.18));
-        glyph(ui.painter(), rect.shrink(14.0), Glyph::Ball, theme::TEXT);
-        ui.add_space(10.0);
-        ui.label(egui::RichText::new(t.text("app-title", None)).font(theme::bold(34.0)).color(theme::TEXT));
+        // TotalFoot's logo (assets/logo.png, tools/icon/icon.py): the shield and the name
+        let logo = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).fit_to_exact_size(vec2(323.0, 80.0));
+        ui.add(logo).on_hover_text(t.text("app-title", None));
         if let Some(s) = subtitle {
             ui.add_space(2.0);
             ui.label(egui::RichText::new(s).font(theme::regular(14.0)).color(theme::MUTED));

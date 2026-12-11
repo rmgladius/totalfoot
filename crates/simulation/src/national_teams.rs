@@ -4,6 +4,7 @@
 use std::cmp::Ordering;
 
 use brasfoot_model::ids::{ClubId, CoachId, CountryId, PlayerId};
+use brasfoot_model::mods::NationalCover;
 use brasfoot_model::world::World;
 
 use crate::Sim;
@@ -24,13 +25,205 @@ fn by_position(world: &World, a: PlayerId, b: PlayerId) -> Ordering {
         .then(pb.star.cmp(&pa.star))
 }
 
+/// Not in the original: the most players a human national team calls up by hand, as many as
+/// `Z.z` calls up, and the fewest it keeps.
+pub const SQUAD_MAX: usize = 23;
+pub const SQUAD_MIN: usize = 16;
+
+/// The players a country's national team may call up (`Z.z`'s list): those of its nationality
+/// at a club and the made-up ones.
+pub fn eligible_players(world: &World, country: CountryId) -> Vec<PlayerId> {
+    let id = world.country(country).country;
+    let mut candidates: Vec<PlayerId> = world.game.players.iter().copied().filter(|&p| world.player(p).country == id && world.player(p).club.is_some()).collect();
+    candidates.extend(world.game.generated_players.iter().copied().filter(|&p| world.player(p).country == id));
+    candidates
+}
+
+/// Not in the original: the players of a national team's squad injured today that no one
+/// called up over the limit covers yet.
+pub fn uncovered_injured(world: &World, team: ClubId) -> Vec<PlayerId> {
+    let today = world.today_millis();
+    world
+        .club(team)
+        .squad
+        .iter()
+        .copied()
+        .filter(|&p| world.player(p).is_injured(today) && !world.mods.national_covers.iter().any(|c| c.team == team && c.injured == p))
+        .collect()
+}
+
+/// Not in the original: the cover of a national team's player called up over the limit, if `p`
+/// is one.
+pub fn cover_of(world: &World, team: ClubId, p: PlayerId) -> Option<&NationalCover> {
+    world.mods.national_covers.iter().find(|c| c.team == team && c.cover == p)
+}
+
+/// Not in the original: how many players a national team has over the limit, for its injured.
+pub fn covers(world: &World, team: ClubId) -> usize {
+    world.mods.national_covers.iter().filter(|c| c.team == team).count()
+}
+
+/// Not in the original: whether the human coach may call up one more, over the limit for one of
+/// his injured when the squad is full.
+pub fn has_place(world: &World, team: ClubId) -> bool {
+    world.club(team).squad.len() < SQUAD_MAX || !uncovered_injured(world, team).is_empty()
+}
+
+/// Not in the original: the human coach calls a player up to his national team; with the squad
+/// full, he covers one of the injured until he is back. False when he may not: another
+/// nationality, already called up or a full squad without an injured to cover.
+pub fn call_up_player(world: &mut World, team: ClubId, p: PlayerId) -> bool {
+    let country = world.club(team).country;
+    let Some(c) = world.game.countries.iter().copied().find(|&c| world.country(c).national_team == Some(team)) else { return false };
+    let squad = &world.club(team).squad;
+    // not in the original: the squad stays as confirmed while the team plays a tournament
+    if crate::national_job::squad_locked(world, team).is_some() {
+        return false;
+    }
+    if !world.club(team).human || !has_place(world, team) || squad.contains(&p) || world.player(p).country != country || !eligible_players(world, c).contains(&p) {
+        return false;
+    }
+    if squad.len() >= SQUAD_MAX
+        && let Some(&injured) = uncovered_injured(world, team).first()
+    {
+        world.mods.national_covers.push(NationalCover { team, injured, cover: p, back: false });
+    }
+    join_squad(world, team, p);
+    true
+}
+
+fn join_squad(world: &mut World, team: ClubId, p: PlayerId) {
+    let mut squad = world.club(team).squad.clone();
+    squad.push(p);
+    squad.sort_by(|&a, &b| by_position(world, a, b));
+    world.club_mut(team).squad = squad;
+}
+
+/// A player leaves a national team's squad. The captain and the takers who leave are forgotten
+/// (`ah.kd()` and the others) and picked again on the line-up screen; a cover he was or had ends.
+fn leave_squad(world: &mut World, team: ClubId, p: PlayerId) {
+    world.mods.national_covers.retain(|c| !(c.team == team && (c.cover == p || c.injured == p)));
+    let t = world.club_mut(team);
+    t.squad.retain(|&x| x != p);
+    for role in [&mut t.captain, &mut t.penalty_taker, &mut t.free_kick_taker, &mut t.corner_taker] {
+        if *role == Some(p) {
+            *role = None;
+        }
+    }
+}
+
+/// Not in the original: the human coach drops a player from his national team. False when the
+/// squad would be too short.
+pub fn drop_player(world: &mut World, team: ClubId, p: PlayerId) -> bool {
+    let t = world.club(team);
+    if !t.human || t.squad.len() <= SQUAD_MIN || !t.squad.contains(&p) || crate::national_job::squad_locked(world, team).is_some() {
+        return false;
+    }
+    leave_squad(world, team, p);
+    true
+}
+
+/// Not in the original: whether keeping the cover of `injured`, now back, leaves the squad over
+/// the limit, so that someone must go.
+pub fn keeping_needs_a_drop(world: &World, team: ClubId, injured: PlayerId) -> bool {
+    let others = world.mods.national_covers.iter().filter(|c| c.team == team && c.injured != injured).count();
+    world.club(team).squad.len() > SQUAD_MAX + others
+}
+
+/// Not in the original: the human coach's answer once `injured` is back: keep his cover or
+/// not, and who goes when keeping him leaves the squad over the limit. False when the answer
+/// does not fit (no one going when someone must).
+pub fn answer_cover(world: &mut World, team: ClubId, injured: PlayerId, keep: bool, leaving: Option<PlayerId>) -> bool {
+    let Some(i) = world.mods.national_covers.iter().position(|c| c.team == team && c.injured == injured) else { return false };
+    let cover = world.mods.national_covers[i].cover;
+    if !keep {
+        leave_squad(world, team, cover);
+        return true;
+    }
+    if keeping_needs_a_drop(world, team, injured) {
+        let Some(out) = leaving.filter(|p| world.club(team).squad.contains(p)) else { return false };
+        world.mods.national_covers.remove(i);
+        leave_squad(world, team, out);
+    } else {
+        world.mods.national_covers.remove(i);
+    }
+    true
+}
+
 impl Sim<'_> {
-    /// `ag.jP()`: each AI national team calls up its squad (a human one keeps it).
+    /// Not in the original: the national teams' injured, at each match day. An AI team calls up
+    /// the best free player of the position for each of them, over the limit; when one is back
+    /// it keeps the better ones of the position and lets the weakest go. The human coach calls
+    /// one up himself ([`call_up_player`]) and is asked when the injured one is back
+    /// (`NationalCover::back`, [`answer_cover`]).
+    pub(crate) fn national_covers(&mut self) {
+        let today = self.world.today_millis();
+        let world = &*self.world;
+        let kept: Vec<NationalCover> = world
+            .mods
+            .national_covers
+            .iter()
+            .filter(|c| {
+                let squad = &world.club(c.team).squad;
+                squad.contains(&c.injured) && squad.contains(&c.cover)
+            })
+            .cloned()
+            .collect();
+        self.world.mods.national_covers = kept;
+        for i in (0..self.world.mods.national_covers.len()).rev() {
+            let c = self.world.mods.national_covers[i].clone();
+            if self.world.player(c.injured).is_injured(today) {
+                continue;
+            }
+            if self.world.club(c.team).human {
+                // not in the original: the question waits until the tournament is over
+                if crate::national_job::squad_locked(self.world, c.team).is_none() {
+                    self.world.mods.national_covers[i].back = true;
+                }
+                continue;
+            }
+            self.world.mods.national_covers.remove(i);
+            let position = self.world.player(c.cover).position;
+            let world = &*self.world;
+            let other_cover = |p: PlayerId| world.mods.national_covers.iter().any(|o| o.team == c.team && o.cover == p);
+            let weakest = world
+                .club(c.team)
+                .squad
+                .iter()
+                .copied()
+                .filter(|&p| world.player(p).position == position && !world.player(p).is_injured(today) && !other_cover(p))
+                .max_by(|&a, &b| by_strength_then_star(world, a, b));
+            if let Some(out) = weakest {
+                leave_squad(self.world, c.team, out);
+            }
+        }
+        for country in self.world.game.countries.clone() {
+            let Some(team) = self.world.country(country).national_team else { continue };
+            if self.world.club(team).human {
+                continue;
+            }
+            for injured in uncovered_injured(self.world, team) {
+                let position = self.world.player(injured).position;
+                let world = &*self.world;
+                let squad = &world.club(team).squad;
+                let best = eligible_players(world, country)
+                    .into_iter()
+                    .filter(|&p| world.player(p).position == position && !world.player(p).is_injured(today) && !squad.contains(&p))
+                    .min_by(|&a, &b| by_strength_then_star(world, a, b));
+                if let Some(cover) = best {
+                    self.world.mods.national_covers.push(NationalCover { team, injured, cover, back: false });
+                    join_squad(self.world, team, cover);
+                }
+            }
+        }
+    }
+
+    /// `ag.jP()`: each national team calls up its squad. Not in the original: a human one too,
+    /// since the screen where he calls up by hand is not ported; he then changes it with
+    /// [`call_up_player`] and [`drop_player`].
     pub(crate) fn national_squads(&mut self) {
         for country in self.world.game.countries.clone() {
-            if let Some(team) = self.world.country(country).national_team
-                && !self.world.club(team).human
-            {
+            if self.world.country(country).national_team.is_some() {
                 self.call_up(country, false);
             }
         }
@@ -44,6 +237,7 @@ impl Sim<'_> {
         self.runtime.checkpoint("best.Z.z(Z)V");
         let team = self.world.country(country).national_team.expect("Z.jo() makes the national team first");
         self.world.club_mut(team).squad.clear();
+        self.world.mods.national_covers.retain(|c| c.team != team);
         if (new_coach || self.world.club(team).coach.is_none())
             && !self.world.club(team).human
             && let Some(coach) = self.national_coach_candidate(country)
@@ -55,9 +249,7 @@ impl Sim<'_> {
             let (id, level) = (c.country, c.level);
             self.made_up_players(id, level);
         }
-        let id = self.world.country(country).country;
-        let mut candidates: Vec<PlayerId> = self.world.game.players.iter().copied().filter(|&p| self.world.player(p).country == id && self.world.player(p).club.is_some()).collect();
-        candidates.extend(self.world.game.generated_players.iter().copied().filter(|&p| self.world.player(p).country == id));
+        let mut candidates = eligible_players(self.world, country);
         candidates.sort_by(|&a, &b| by_strength_then_star(self.world, a, b));
         let mut total = [3, 4, 4, 5, 4, 3];
         let mut left = [0, 2, 2, 2, 2, 2];
@@ -278,8 +470,41 @@ impl Sim<'_> {
                 if let Some(country) = self.any_country(id) {
                     self.appoint_national_coach(country, coach);
                 }
+            } else if self.world.coach(coach).human {
+                // not in the original: no answer now, the main screen's window answers later
+                // (`take_national_team`); a newer offer replaces one not answered
+                self.world.mods.national_offer = Some(brasfoot_model::mods::NationalOffer { coach, teams: offers });
             }
         }
+    }
+
+    /// Not in the original, the answer of the offer screen given after the day: the human coach
+    /// takes one of the national teams that offered him the job, as `Z.g(al)` does, while it
+    /// still has an AI coach. False when it does not.
+    pub fn take_national_team(&mut self, coach: CoachId, team: ClubId) -> bool {
+        self.world.mods.national_offer = None;
+        if self.world.club(team).human || !self.world.coach(coach).human {
+            return false;
+        }
+        let id = self.world.club(team).country;
+        let Some(country) = self.any_country(id) else { return false };
+        if self.world.country(country).national_team != Some(team) {
+            return false;
+        }
+        self.appoint_national_coach(country, coach);
+        // not in the original: the federation and the fans start halfway confident
+        self.world.mods.national_jobs.retain(|j| j.coach != coach && j.team != team);
+        self.world.mods.national_jobs.push(brasfoot_model::mods::NationalJob::new(coach, team));
+        true
+    }
+
+    /// Not in the original: the human coach leaves his national team, which gets an AI coach
+    /// and calls up its squad again (`Z.f(al)`).
+    pub fn leave_national_team(&mut self, coach: CoachId) {
+        if self.world.coach(coach).national_team.is_some() {
+            self.release_national_coach(coach);
+        }
+        self.world.mods.national_jobs.retain(|j| j.coach != coach);
     }
 
     /// `ay.a(al, boolean)`: the AI national teams of the job market's countries, shuffled; by
@@ -290,7 +515,13 @@ impl Sim<'_> {
         const WANTED: [[i32; 5]; 6] = [[2, 1, 1, 1, 1], [2, 2, 1, 1, 1], [3, 2, 2, 1, 1], [4, 3, 2, 2, 1], [5, 4, 5, 3, 2], [5, 4, 4, 3, 2]];
         const CONFEDERATIONS: [i32; 6] = [0, 1, 3, 2, 4, 5];
         let mut teams: Vec<ClubId> = Vec::new();
-        for &id in &self.world.job_market.countries.clone() {
+        // not in the original: with no national draw this season the job market has no
+        // country, and no national team would ever offer; then every country is on it
+        let mut market = self.world.job_market.countries.clone();
+        if market.is_empty() {
+            market = self.world.game.countries.iter().map(|&c| self.world.country(c).country).collect();
+        }
+        for &id in &market {
             if let Some(country) = self.any_country(id)
                 && let Some(t) = self.world.country(country).national_team
                 && !self.world.club(t).human
@@ -299,6 +530,11 @@ impl Sim<'_> {
             }
         }
         self.runtime.rng.shuffle(&mut teams);
+        // Not in the original, where the coach's reputation (or his club's, when higher) picks
+        // them: the national teams near his place in the coach ranking, from enough points
+        if self.world.coach(coach).human {
+            return crate::coach_rank::offers(self.world, coach, &teams);
+        }
         let mut offers: Vec<ClubId> = Vec::new();
         if teams.is_empty() {
             return offers;

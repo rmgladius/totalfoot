@@ -7,6 +7,10 @@ use serde::{Deserialize, Serialize};
 use crate::ids::*;
 use crate::saved::*;
 
+/// Not in the original: the share of a competition prize the automatic coach takes away when
+/// he coached every match of it.
+pub const AUTO_COACH_PRIZE_CUT: f64 = 0.25;
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct World {
     pub game: Game,
@@ -60,6 +64,21 @@ impl World {
     /// `c.a.SR.H()`: the season index, 1 in the first season.
     pub fn season(&self) -> i32 {
         self.game.season
+    }
+
+    /// Not in the original: a competition prize of `club` with the automatic coach's share off.
+    /// A human club in a career that lets the automatic coach be used loses
+    /// [`AUTO_COACH_PRIZE_CUT`] of it by the share of its matches of the competition this
+    /// season the automatic coach coached.
+    pub fn auto_coach_prize(&self, club: ClubId, competition: Option<CompetitionId>, amount: i64) -> i64 {
+        if !self.club(club).human || !self.mods.auto_coach_allowed {
+            return amount;
+        }
+        let Some(c) = competition else { return amount };
+        let season = self.season();
+        let Some(e) = self.mods.auto_coach_games.iter().find(|e| e.competition == c && e.season == season).filter(|e| e.games > 0) else { return amount };
+        let share = (e.automatic as f64 / e.games as f64).clamp(0.0, 1.0);
+        (amount as f64 * (1.0 - AUTO_COACH_PRIZE_CUT * share)).round() as i64
     }
 
     /// `c.a.SR.x(int)`: the club with a game id, among the clubs, then the national teams.

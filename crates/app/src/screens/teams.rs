@@ -4,7 +4,7 @@
 use brasfoot_i18n::{Translator, args};
 use brasfoot_model::countries;
 use brasfoot_model::ids::{ClubId, CompetitionId, PlayerId};
-use brasfoot_model::player::attribute;
+use brasfoot_model::player::{StarLevel, attribute};
 use brasfoot_model::world::World;
 use eframe::egui::{self, Color32, Stroke};
 
@@ -281,9 +281,16 @@ fn player_card(
             flag(ui, files, p.country, 14.0);
             let pos = widgets::position_with_role(t, world, player_id);
             ui.label(egui::RichText::new(format!("{} - {pos}", p.name)).font(theme::bold(12.0)));
-            if p.star || p.world_class {
+            if p.star_level() != StarLevel::None {
                 let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                widgets::paint_star(ui, files, rect, p.star, p.world_class);
+                widgets::paint_star(ui, files, rect, p.star_level());
+            }
+            // not in the original: a world champion's badge, with his titles under the mouse
+            let cups = widgets::world_cups(world, player_id);
+            if cups > 0 {
+                let (rect, response) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                widgets::paint_world_cup(ui.painter(), rect, cups);
+                response.on_hover_text(t.text("player-world-cups", Some(&args([("count", cups)]))));
             }
         });
         ui.add_space(4.0);
@@ -681,9 +688,14 @@ fn squad_table(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
             let name_color = if pl.listed_for_sale { theme::TEXT_BLUE } else { theme::TEXT };
             let name = widgets::fit_text(&painter, &pl.name, theme::regular(11.0), w_name - 8.0);
             painter.text(egui::pos2(cell.left() + 4.0, cell.center().y), egui::Align2::LEFT_CENTER, name, theme::regular(11.0), name_color);
-            if pl.star || pl.world_class {
+            if pl.star_level() != StarLevel::None {
                 let star_rect = egui::Rect::from_center_size(egui::pos2(cell.right() - 8.0, cell.center().y), egui::vec2(10.0, 10.0));
-                widgets::paint_star(ui, files, star_rect, pl.star, pl.world_class);
+                widgets::paint_star(ui, files, star_rect, pl.star_level());
+            }
+            let cups = widgets::world_cups(world, p);
+            if cups > 0 {
+                let x = if pl.star_level() != StarLevel::None { cell.right() - 21.0 } else { cell.right() - 8.0 };
+                widgets::paint_world_cup(&painter, egui::Rect::from_center_size(egui::pos2(x, cell.center().y), egui::vec2(11.0, 11.0)), cups);
             }
             cur_x += w_name;
 

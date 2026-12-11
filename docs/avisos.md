@@ -4,8 +4,8 @@ O app mostra avisos no canto inferior direito, por cima de qualquer tela (`crate
 
 ## De onde vêm
 
-- **Do próprio app**: qualquer parte do código chama `notices::push(Notice::new(...))`, de qualquer thread. Exemplos: o convite do Discord (embutido na versão, aparece uma vez), os contratos terminando (`eg.qr()`), "Copiado" na tela de Suporte.
-- **Do feed**: ao abrir, o app lê `notices.json` na branch `main` do repositório (`https://raw.githubusercontent.com/Brasfoot-Next/brasfoot-next/main/notices.json`). Serve para anunciar algo sem lançar versão nova: basta editar o arquivo e dar push na `main`. Sem internet, ou com o arquivo quebrado, nada aparece e nada quebra.
+- **Do próprio app**: qualquer parte do código chama `notices::push(Notice::new(...))`, de qualquer thread. Exemplos: os contratos terminando (`eg.qr()`), "Copiado" na tela de Suporte.
+- **Do feed**: ao abrir, o app lê `notices.json` na branch `main` do repositório (`https://raw.githubusercontent.com/rmgladius/totalfoot/main/notices.json`). Serve para anunciar algo sem lançar versão nova: basta editar o arquivo e dar push na `main`. Sem internet, ou com o arquivo quebrado, nada aparece e nada quebra.
 
 Um aviso com `id` aparece **uma vez por instalação**: ao fechar ou clicar no botão, o id fica guardado (`<pasta de dados>/notices.json` no desktop, `localStorage` no navegador). Para mostrar de novo, use outro `id`.
 
@@ -19,7 +19,7 @@ Um aviso com `id` aparece **uma vez por instalação**: ao fechar ou clicar no b
       "kind": "warning",
       "title": { "pt-BR": "Manutenção no banco de dados" },
       "body": { "pt-BR": "Os patches podem demorar a baixar hoje à noite." },
-      "action": { "label": { "pt-BR": "Saiba mais" }, "url": "https://discord.gg/Hf6BXCdGzK" },
+      "action": { "label": { "pt-BR": "Saiba mais" }, "url": "https://github.com/rmgladius/totalfoot/releases" },
       "seconds": 10,
       "delay": 2,
       "from": "2027-01-10",
@@ -35,7 +35,7 @@ Um aviso com `id` aparece **uma vez por instalação**: ao fechar ou clicar no b
 | Campo | Obrigatório | O que faz |
 |---|---|---|
 | `id` | sim | Identifica o aviso; cada id aparece uma vez. |
-| `kind` | não | `info` (padrão), `success`, `warning`, `error` ou `community` (cor do Discord). |
+| `kind` | não | `info` (padrão), `success`, `warning`, `error` ou `community` (roxo). |
 | `title` | sim | Texto por idioma (`{"pt-BR": "..."}`) ou um texto só (`"..."`). |
 | `body` | não | Idem. |
 | `action` | não | Botão que abre `url` no navegador, com o texto `label`. |

@@ -12,8 +12,9 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, Color32::BLACK)).inner_margin(12);
     motion::dialog(ctx, "calendar", open, egui::vec2(736.0, 576.0), frame, |ui, open| {
             // a.eg's Agenda menu: "Jogos Amistosos" (eg.re()), for the human's own club
-            let human = s.career.human_club();
-            let can_mark = human == Some(s.club) && !s.career.world.game.season_over && s.career.world.mods.pre_season.is_none();
+            // not in the original: also for the national team he coaches, from its menu
+            let national = s.career.human_national_team().map(|(_, team)| team);
+            let can_mark = (s.career.human_club() == Some(s.club) || national == Some(s.club)) && !s.career.world.game.season_over && s.career.world.mods.pre_season.is_none();
             let mut friendlies = false;
             if widgets::dialog_title_with(ui, files, None, &t.text("calendar-title", None), |ui| {
                 if can_mark && crate::screens::controls::compact_button(ui, &t.text("calendar-friendlies", None), crate::screens::controls::Kind::Secondary, true).clicked() {
@@ -72,7 +73,7 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
                     x += header[2].1;
                     if let Some(r) = if home { g.away } else { g.home } {
                         widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
-                        let name = widgets::fit_text(ui.painter(), &world.club(r).name, theme::bold(12.0), rect.right() - x - 28.0);
+                        let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.0), rect.right() - x - 28.0);
                         ui.painter().text(egui::pos2(x + 24.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), theme::TEXT);
                     }
                     x += header[3].1;

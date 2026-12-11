@@ -1,17 +1,19 @@
-# Brasfoot Next
+# TotalFoot
 
-**Brasfoot Next** é uma reescrita em Rust do Brasfoot 22-23, ampliada com novos sistemas de gestão. A base é o mesmo jogo: o mesmo motor de partida, as mesmas regras, as mesmas telas, só que com visual moderno, código legível e rodando no desktop e no navegador.
+<p align="center"><img src="crates/app/assets/logo.png" alt="TotalFoot" width="420"></p>
 
-> Projeto de fã, sem vínculo com os autores do Brasfoot original.
+**TotalFoot** é um jogo de técnico de futebol em Rust. Nasceu como uma cópia do [Brasfoot Next](https://github.com/Brasfoot-Next/brasfoot-next), a reescrita em Rust do Brasfoot 22-23, e segue o próprio caminho: energia que passa de um jogo para o outro, carga de treino, cargo em seleções com ranking de prestígio, estrelas, médico, Mercado da Base e muito mais.
 
-## O que é
+> Projeto de fã, sem vínculo com os autores do Brasfoot nem com o projeto Brasfoot Next.
 
-- **Mesmo jogo, cara nova.** O motor de partida, o calendário, as competições, o mercado e a evolução dos jogadores são portados com fidelidade a partir do original. O Brasfoot é a base, não o limite: o que era ruim para o jogador pode ser corrigido, e o jogo ganha features que o original nunca teve.
-- **Muito mais gestão.** Táticas, premiações, Hall da Fama, jornal, economia, janelas de transferência, empréstimos, categorias de base, olheiros, diretoria, patrocínio, torcida, investidores, Super Mundial, estádios, comissão técnica e configurações fazem parte do jogo.
-- **Patches pelo GitHub e Editor integrado.** Times, elencos e ligas ficam em pacotes abertos (TOML, CSV e PNG). O jogo baixa o [banco oficial](https://github.com/Brasfoot-Next/database) e qualquer patch pelo link do repositório, empilha um sobre o outro e avisa quando há versão nova. O **Editor** integrado permite criar e editar ligas, times e jogadores no desktop e no navegador (`?editor`), exportar/importar `.zip` e usar na hora no **Novo jogo**.
-- **Importa sua carreira.** Os saves originais (`.s22`) são lidos diretamente e migrados uma vez para o formato próprio do Brasfoot Next (`.bfn`).
-- **Pronto para tradução.** Todo texto da interface fica em catálogos [Fluent](https://projectfluent.org/) em `locales/`. Hoje só existe `pt-BR`.
-- **Validação diferencial.** Os testes comparam o resultado do Rust com o do jogo original rodando com a mesma semente, com uma réplica exata do `java.util.Random`.
+## O que tem de novo
+
+As notas de cada versão ficam no jogo, em **Opções › Preferências › Notas de versão**, e na página de [Releases](https://github.com/rmgladius/totalfoot/releases).
+
+- **Energia, treino e idade.** A energia passa de um jogo para o outro, jogar em casa cansa menos, o treino é leve, moderado ou pesado, e a idade pesa na recuperação e nas lesões.
+- **Seleções.** Cargo em seleção com confiança, demissão e prêmios; o convite só chega com prestígio, e a força da seleção acompanha o ranking de técnicos.
+- **Técnico automático opcional.** Pode ser desligado ao criar o jogo; ligado, ele corta parte das premiações.
+- **Elenco e mercado.** Estrelas de prata, ouro e vermelha, prêmios por posição, bicho pela vitória com folga, Mercado da Base e renovação do elenco inteiro.
 
 ## Estrutura
 
@@ -24,43 +26,36 @@
 | `crates/persistence` | Formato de save nativo (`.bfn`) e importador dos saves originais (`.s22`) |
 | `crates/datapack` | Pacotes de dados (times, elencos, ligas, imagens), camadas de patches e a ferramenta `brasfoot-data` |
 | `crates/i18n` | Tradutor (Fluent) |
-| `crates/app` | O aplicativo (eframe/egui), binário `brasfoot-next` |
+| `crates/app` | O aplicativo (eframe/egui), binário `totalfoot` |
 | `tools/` | Ferramentas de apoio: exportador Java dos dados originais, geradores de código |
 | `locales/` | Catálogos de texto |
 | `docs/` | Formato de save, patches e motor de partida |
 
 ## Baixando
 
-Cada versão tem os executáveis prontos na página de [Releases](https://github.com/Brasfoot-Next/brasfoot-next/releases): Linux, Windows, macOS (Apple Silicon e Intel) e a versão web.
+Cada versão tem os executáveis prontos na página de [Releases](https://github.com/rmgladius/totalfoot/releases): Windows, Linux e macOS (Apple Silicon e Intel).
 
-O jogo no desktop se atualiza sozinho: ao abrir, ele procura a versão mais nova nas Releases, baixa e instala, e a versão nova vale a partir do próximo início (o botão **Reiniciar agora** faz isso na hora, salvando a carreira antes). A janela **Atualizações e versões** (na abertura e no menu Opções) liga e desliga a atualização automática e instala qualquer versão publicada, inclusive uma anterior, para voltar atrás.
+O jogo se atualiza sozinho: ao abrir, ele procura a versão mais nova nas Releases deste repositório, baixa e instala, e a versão nova vale a partir do próximo início (o botão **Reiniciar agora** faz isso na hora, salvando a carreira antes). A janela **Atualizações e versões** (na abertura e no menu Opções) liga e desliga a atualização automática e instala qualquer versão publicada, inclusive uma anterior.
 
-Na versão web as carreiras ficam guardadas no navegador (IndexedDB). A tela **Jogo salvo** baixa o arquivo `.bfn` de cada carreira, como cópia de segurança, e carrega um `.bfn` de volta.
+As carreiras ficam em `~/.local/share/totalfoot` (no Windows, `C:\Users\<você>\.local\share\totalfoot`). Quem vem do Brasfoot Next tem a pasta `brasfoot-next` renomeada na primeira abertura, com carreiras e dados.
 
 ## Rodando
 
 Precisa do Rust estável (edição 2024).
 
 ```sh
-cargo run -p brasfoot-next      # abre o jogo
-cargo test --workspace          # roda os testes
+cargo run -p brasfoot-next --bin totalfoot   # abre o jogo
+cargo test --workspace                       # roda os testes
 ```
 
-Versão web (WebAssembly) com o [Trunk](https://trunkrs.dev/):
-
-```sh
-rustup target add wasm32-unknown-unknown
-trunk serve                     # http://localhost:8080
-```
-
-Times, elencos e ligas vêm da tela **Patches**, na abertura do jogo. O [banco oficial](https://github.com/Brasfoot-Next/database) já vem cadastrado e é baixado na primeira vez. Saves `.s22` importados continuam usando os escudos do Brasfoot instalado.
+Times, elencos e ligas vêm da tela **Patches**, na abertura do jogo. O [banco do TotalFoot](https://github.com/rmgladius/totalfoot-database) já vem cadastrado e é baixado na primeira vez.
 
 ## Lançando uma versão
 
-1. Atualize `version` em `crates/app/Cargo.toml` (por exemplo `0.2.0`), rode `cargo build -p brasfoot-next` e faça o commit. A mensagem desse commit vira as notas da versão (GitHub, janela **Atualizações e versões** e anúncio no Discord), então ela é escrita em português, para o jogador.
-2. Envie a `main` e a tag: `git push origin main && git tag v0.2.0 && git push origin v0.2.0`.
+1. Suba `version` em `crates/app/Cargo.toml`, escreva as notas da versão (`PATCH_NOTES` em `crates/app/src/screens/preferences.rs` e o texto em `locales/pt-BR/extras.ftl`), rode `cargo build -p brasfoot-next` e faça o commit. A mensagem desse commit vira as notas da Release, em português, para o jogador.
+2. Envie a `main` e a tag: `git push origin main && git tag v1.0.1 && git push origin v1.0.1`.
 
-A [esteira de release](.github/workflows/release.yml) compila o jogo para cada plataforma e publica a Release com os pacotes. Quando ela termina, o [site](.github/workflows/pages.yml) é publicado com a mesma versão: push na `main` sem tag não muda o site. Rodada à mão no Actions, ela só compila, sem publicar. O passo a passo completo e as regras do código estão no [`AGENTS.md`](AGENTS.md).
+A [esteira de release](.github/workflows/release.yml) compila o jogo para cada plataforma e publica a Release com os pacotes `totalfoot-<versão>-<plataforma>`, que é o que o atualizador do jogo procura.
 
 ## Documentação
 
@@ -71,6 +66,10 @@ A [esteira de release](.github/workflows/release.yml) compila o jogo para cada p
 - [`docs/motor.md`](docs/motor.md): o motor de partida e como ele é validado contra o original.
 - [`tools/exporter/README.md`](tools/exporter/README.md): o exportador que gera as referências dos testes diferenciais.
 
-## Licença
+## Licença e créditos
 
-O código está sob a [GPL-3.0](LICENSE). Os dados do banco oficial têm licença própria, no [repositório deles](https://github.com/Brasfoot-Next/database).
+O código está sob a [GPL-3.0](LICENSE), a mesma do [Brasfoot Next](https://github.com/Brasfoot-Next/brasfoot-next), de onde ele vem; o histórico de commits do projeto original está preservado neste repositório.
+
+O [banco de times](https://github.com/rmgladius/totalfoot-database) é uma cópia do [banco do Brasfoot Next](https://github.com/Brasfoot-Next/database), sob [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/deed.pt_BR).
+
+A fonte do logo é a Barlow Condensed ([SIL Open Font License](tools/icon/fonts/OFL.txt)).

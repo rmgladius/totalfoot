@@ -5,7 +5,7 @@
 
 use brasfoot_i18n::Translator;
 use brasfoot_model::ids::PlayerId;
-use brasfoot_model::player::attribute;
+use brasfoot_model::player::{StarLevel, attribute};
 use brasfoot_model::world::World;
 use eframe::egui::{self, Color32, Stroke};
 
@@ -45,7 +45,7 @@ pub enum Cell {
     /// Text, its color, bold.
     Text(String, Color32, bool),
     /// The name, left aligned after the star icons.
-    Name { text: String, color: Color32, bold: bool, star: bool, world_class: bool },
+    Name { text: String, color: Color32, bold: bool, star: StarLevel, cups: usize },
     /// The energy bar.
     Energy(i32),
     /// An image of the game's jar, centred.
@@ -294,11 +294,16 @@ fn paint_cell(ui: &egui::Ui, files: &GameFiles, ctx: &egui::Context, cell: egui:
             let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
             painter.text(cell.center(), egui::Align2::CENTER_CENTER, text, font, color);
         }
-        Cell::Name { text, color, bold, star, world_class } => {
+        Cell::Name { text, color, bold, star, cups } => {
             let mut tx = cell.left() + 4.0;
-            if star || world_class {
-                widgets::paint_star(ui, files, egui::Rect::from_min_size(egui::pos2(tx, cell.center().y - 8.0), egui::vec2(16.0, 16.0)), star, world_class);
+            if star != StarLevel::None {
+                widgets::paint_star(ui, files, egui::Rect::from_min_size(egui::pos2(tx, cell.center().y - 8.0), egui::vec2(16.0, 16.0)), star);
                 tx += 17.0;
+            }
+            // not in the original: a world champion's badge
+            if cups > 0 {
+                widgets::paint_world_cup(ui.painter(), egui::Rect::from_min_size(egui::pos2(tx, cell.center().y - 7.0), egui::vec2(14.0, 14.0)), cups);
+                tx += 16.0;
             }
             let font = if bold { theme::bold(11.0) } else { small.clone() };
             let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
@@ -398,7 +403,7 @@ impl Standard {
             Standard::Position => vec![(Cell::text(widgets::position_short(t, x.position)), n(x.position as f64))],
             Standard::Name => {
                 let color = if x.listed_for_sale { theme::TEXT_BLUE } else { theme::TEXT };
-                let cell = Cell::Name { text: x.name.clone(), color, bold: x.listed_for_sale || x.on_loan, star: x.star, world_class: x.world_class };
+                let cell = Cell::Name { text: x.name.clone(), color, bold: x.listed_for_sale || x.on_loan, star: x.star_level(), cups: widgets::world_cups(world, p) };
                 vec![(cell, Sort::Text(x.name.clone()))]
             }
             Standard::Side => vec![(Cell::text(widgets::side_short(t, x.side)), n(x.side as f64))],
@@ -425,7 +430,8 @@ impl Standard {
                 vec![(cell, n(x.season_average_rating().unwrap_or(-1.0)))]
             }
             Standard::Rating => {
-                let v = brasfoot_engine::tactics::best_value(world, p);
+                // not in the original: with the stars of his position in a human club's squad
+                let v = brasfoot_engine::tactics::best_value(world, p) + brasfoot_engine::stars::squad_bonus(world, p);
                 vec![(Cell::Text(v.to_string(), theme::rating_color(v), true), n(v as f64))]
             }
         }

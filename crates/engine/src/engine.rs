@@ -99,6 +99,9 @@ pub struct MatchEngine {
     _unused_random: JavaRandom,
     /// The mod's tactics for this match (`Taticas.partidas`).
     pub tactics: Option<TacticsMatch>,
+    /// Not in the original: per side, the minutes of `auto_coach::SUBSTITUTION_MINUTES` the
+    /// automatic coach has already weighed.
+    pub(crate) coach_checks: [usize; 2],
 }
 
 fn side_list(world: &World, m: MatchId, side: usize) -> Vec<PlayerId> {
@@ -158,6 +161,7 @@ impl MatchEngine {
             other_random,
             _unused_random: unused_random,
             tactics,
+            coach_checks: [0; 2],
         }
     }
 
@@ -187,17 +191,28 @@ impl MatchEngine {
                 goal = self.shot(world, runtime);
             } else if self.other_random.next_int_bounded(100) < 50 {
                 world.game_match_mut(self.game_match).tackles[defender] += 1;
+                self.credit_tackle(world, defender, true);
             } else {
                 world.game_match_mut(self.game_match).values_gc[attacker] += 1;
             }
         } else if self.other_random.next_int_bounded(100) < 50 {
             world.game_match_mut(self.game_match).tackles[defender] += 1;
+            self.credit_tackle(world, defender, false);
         } else {
             world.game_match_mut(self.game_match).values_gc[attacker] += 1;
         }
         // `vP()`
         self.attacker = defender;
         goal
+    }
+
+    /// Not in the original: the player of `side` who won the ball back gets the tackle
+    /// (`position_awards::tackler`), at the back or in midfield.
+    fn credit_tackle(&self, world: &mut World, side: usize, at_the_back: bool) {
+        let players = side_list(world, self.game_match, side);
+        if let Some(p) = crate::position_awards::tackler(world, &players, at_the_back, self.game_match, self.ticks, side) {
+            events::record_season(world, p, events::record::TACKLE, self.clubs[side], 0.0, None);
+        }
     }
 
     /// `ez(int)`: midfield strength, the first five in slots 10 to 17, plus the marking bonus.

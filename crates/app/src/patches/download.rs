@@ -41,7 +41,7 @@ impl Fetch for Http {
         let mut request = ehttp::Request::get(url);
         // the GitHub API refuses requests without one; browsers send their own
         #[cfg(not(target_arch = "wasm32"))]
-        request.headers.insert("User-Agent", concat!("brasfoot-next/", env!("CARGO_PKG_VERSION")));
+        request.headers.insert("User-Agent", concat!("totalfoot/", env!("CARGO_PKG_VERSION")));
         let r = ehttp::fetch_async(request).await?;
         let headers = r.headers.headers.iter().map(|(k, v)| (k.clone(), v.clone())).collect();
         Ok(Response { status: r.status, bytes: r.bytes, headers })

@@ -22,6 +22,8 @@ pub enum PlayerAction {
     Contract,
     /// "Vender Jogador" (`qX`)
     Sell,
+    /// "Retirar da venda" (`qR`, the squad panel's icon in the original)
+    Unlist,
     /// "Aposentar Jogador" (`qW`)
     Retire,
     /// "Escolher número" (`ce`)
@@ -45,18 +47,23 @@ pub fn can_retire(world: &World, p: PlayerId) -> bool {
 /// entry clicked.
 pub fn context_menu(ui: &mut egui::Ui, t: &Translator, world: &World, p: PlayerId) -> Option<PlayerAction> {
     ui.spacing_mut().item_spacing.y = 0.0;
-    let not_yet = t.text("toolbar-not-ported", None);
     let x = world.player(p);
     let mut picked = None;
+    // the entries greyed out are so by the player's state: nothing to explain on hover
     let mut entry = |ui: &mut egui::Ui, key: &str, action: Option<PlayerAction>, enabled: bool| {
-        if widgets::menu_entry(ui, &t.text(key, None), enabled && action.is_some(), &not_yet) {
+        if widgets::menu_entry(ui, &t.text(key, None), enabled && action.is_some(), "") {
             picked = action;
             ui.close();
         }
     };
     entry(ui, "player-menu-contract", Some(PlayerAction::Contract), true);
     widgets::menu_separator(ui);
-    entry(ui, "player-menu-sell", Some(PlayerAction::Sell), !x.listed_for_sale);
+    // not in the original, where a player for sale can't be sold again: a new price, or out of
+    // the sale
+    entry(ui, "player-menu-sell", Some(PlayerAction::Sell), true);
+    if x.listed_for_sale {
+        entry(ui, "player-action-not-for-sale", Some(PlayerAction::Unlist), true);
+    }
     entry(ui, "player-menu-retire", Some(PlayerAction::Retire), can_retire(world, p));
     widgets::menu_separator(ui);
     entry(ui, "player-menu-number", Some(PlayerAction::Number), true);
@@ -80,6 +87,7 @@ pub fn apply(s: &mut CareerScreen, p: PlayerId, action: PlayerAction) {
             s.contract_open = true;
         }
         PlayerAction::Sell => s.sell = Some(SellState::new(&s.career.world, p)),
+        PlayerAction::Unlist => unlist(&mut s.career.world, p),
         PlayerAction::Retire => s.retire = Some(retire::RetireState::new(&s.career.world, p)),
         PlayerAction::Number => {
             s.numbers = Some(NumberState::new(&s.career.world, s.club, p));
@@ -101,12 +109,28 @@ pub fn apply(s: &mut CareerScreen, p: PlayerId, action: PlayerAction) {
     }
 }
 
+/// The player leaves the sale (`qR`): no longer listed, his price back to his value.
+pub fn unlist(world: &mut World, p: PlayerId) {
+    let x = world.player_mut(p);
+    x.listed_for_sale = false;
+    x.price = x.market_value;
+}
+
+/// How an auction ended.
+#[derive(Clone, Copy)]
+enum Outcome {
+    /// Sold, to the club for the fee.
+    Sold(ClubId, i32),
+    /// Not in the original: nobody paid the asked price; the best bid under it, if any.
+    Unsold { asked: i32, bid: Option<(ClubId, i32)> },
+}
+
 /// `a.jc`: the asked price in thousands (`uE`), the market value to start from.
 pub struct SellState {
     pub player: PlayerId,
     price: String,
     auction: bool,
-    result: Option<Option<(ClubId, i32)>>,
+    result: Option<Outcome>,
     error: bool,
 }
 
@@ -139,8 +163,16 @@ pub fn sell_window(s: &mut CareerScreen, state: &mut SellState, ctx: &egui::Cont
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     let mut listed = None;
     let mut run_auction = None;
-    let height = if state.result.is_some() { 205.0 } else { 335.0 };
-    motion::dialog(ctx, "sell-player", open, egui::vec2(440.0, height), frame, |ui, open| {
+    let mut sell_to = None;
+    let mut take_out = false;
+    let size = match state.result {
+        Some(Outcome::Sold(..)) => egui::vec2(440.0, 205.0),
+        // three buttons, one with the buyer's name
+        Some(Outcome::Unsold { .. }) => egui::vec2(540.0, 225.0),
+        None if s.career.world.player(state.player).listed_for_sale => egui::vec2(440.0, 362.0),
+        None => egui::vec2(440.0, 335.0),
+    };
+    motion::dialog(ctx, "sell-player", open, size, frame, |ui, open| {
         if widgets::dialog_title(ui, files, Some(glyphs::FOR_SALE), &t.text("sell-player-title", None)) {
             *open = false;
         }
@@ -148,42 +180,51 @@ pub fn sell_window(s: &mut CareerScreen, state: &mut SellState, ctx: &egui::Cont
         let x = world.player(state.player);
         ui.label(egui::RichText::new(&x.name).font(theme::bold(16.0)).color(theme::STAR));
         ui.add_space(10.0);
-        if let Some(outcome) = state.result {
-            match outcome {
-                Some((buyer, fee)) => {
-                    let club = world.club(buyer);
-                    egui::Frame::new()
-                        .fill(theme::CARD)
-                        .stroke(Stroke::new(1.0, theme::BORDER))
-                        .corner_radius(8)
-                        .inner_margin(12)
-                        .show(ui, |ui| {
-                            ui.set_width(ui.available_width());
-                            ui.horizontal(|ui| {
-                                widgets::crest(ui, files, world, buyer, 32.0);
-                                ui.add_space(8.0);
-                                ui.label(
-                                    egui::RichText::new(t.text(
-                                        "sell-player-auction-won",
-                                        Some(&args([("club", club.name.clone()), ("price", format::money(t, fee as i64))])),
-                                    ))
-                                    .font(theme::bold(14.0))
-                                    .color(theme::GOOD),
-                                );
-                            });
-                        });
-                }
-                None => {
-                    ui.label(egui::RichText::new(t.text("sell-player-auction-none", None)).font(theme::regular(13.0)).color(theme::WARN));
-                }
+        match state.result {
+            Some(Outcome::Sold(buyer, fee)) => {
+                club_line(ui, t, files, world, buyer, "sell-player-auction-won", fee, theme::GOOD);
+                ui.add_space(14.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if controls::button(ui, &t.text("awards-ceremony-button-close", None), controls::Kind::Primary, true).clicked() {
+                        *open = false;
+                    }
+                });
+                return;
             }
-            ui.add_space(14.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if controls::button(ui, &t.text("awards-ceremony-button-close", None), controls::Kind::Primary, true).clicked() {
-                    *open = false;
+            Some(Outcome::Unsold { asked, bid }) => {
+                // not in the original: the best bid, and the choice of what to do with the sale
+                ui.label(egui::RichText::new(t.text("sell-player-unsold", Some(&args([("price", format::money(t, asked as i64).trim_end().to_owned())])))).font(theme::regular(13.0)).color(theme::WARN));
+                ui.add_space(8.0);
+                match bid {
+                    Some((club, amount)) => club_line(ui, t, files, world, club, "sell-player-best-bid", amount, theme::TEXT),
+                    None => {
+                        ui.label(egui::RichText::new(t.text("sell-player-no-bid", None)).font(theme::regular(13.0)).color(theme::MUTED));
+                    }
                 }
-            });
-            return;
+                ui.add_space(14.0);
+                ui.horizontal(|ui| {
+                    if let Some((club, amount)) = bid {
+                        let text = t.text("sell-player-sell-to", Some(&args([("club", world.club(club).name.clone())])));
+                        if controls::button(ui, &text, controls::Kind::Primary, true).clicked() {
+                            sell_to = Some((club, amount));
+                        }
+                    }
+                    let keep = t.text("sell-player-keep-tip", Some(&args([("price", format::money(t, asked as i64).trim_end().to_owned())])));
+                    if controls::button(ui, &t.text("sell-player-keep", None), controls::Kind::Secondary, true).on_hover_text(keep).clicked() {
+                        *open = false;
+                    }
+                    if controls::button(ui, &t.text("sell-player-take-out", None), controls::Kind::Secondary, true).on_hover_text(t.text("sell-player-take-out-tip", None)).clicked() {
+                        take_out = true;
+                        *open = false;
+                    }
+                });
+                return;
+            }
+            None => {}
+        }
+        if x.listed_for_sale {
+            ui.label(egui::RichText::new(t.text("sell-player-listed-now", Some(&args([("price", format::money(t, x.price as i64).trim_end().to_owned())])))).font(theme::regular(12.0)).color(theme::TEXT_BLUE));
+            ui.add_space(8.0);
         }
         // Km, Kn: auction (`dE`) or fixed price (`dD`)
         let modes = [t.text("sell-player-radio-auction", None), t.text("sell-player-radio-fixed", None)];
@@ -237,11 +278,22 @@ pub fn sell_window(s: &mut CareerScreen, state: &mut SellState, ctx: &egui::Cont
     });
     if let Some(price) = run_auction {
         let mut sim = Sim { world: &mut s.career.world, runtime: &mut s.career.runtime, hooks: &mut s.career.systems, human: None };
-        let outcome = sim.auction_player(state.player, price);
-        if outcome.is_some() {
-            s.selected_player = None;
-        }
-        state.result = Some(outcome);
+        state.result = Some(match sim.auction_player(state.player, price) {
+            Some((club, fee)) => {
+                s.selected_player = None;
+                Outcome::Sold(club, fee)
+            }
+            None => Outcome::Unsold { asked: price, bid: sim.best_bid(state.player, price) },
+        });
+    }
+    if let Some((club, fee)) = sell_to {
+        let mut sim = Sim { world: &mut s.career.world, runtime: &mut s.career.runtime, hooks: &mut s.career.systems, human: None };
+        sim.transfer(state.player, club, fee);
+        s.selected_player = None;
+        state.result = Some(Outcome::Sold(club, fee));
+    }
+    if take_out {
+        unlist(&mut s.career.world, state.player);
     }
     // jc.dD(): for sale (c(true)) at the asked price (ag(int))
     if let Some(price) = listed {
@@ -249,6 +301,20 @@ pub fn sell_window(s: &mut CareerScreen, state: &mut SellState, ctx: &egui::Cont
         x.listed_for_sale = true;
         x.price = price;
     }
+}
+
+/// A club's crest and a line about it and an amount, in a card.
+#[allow(clippy::too_many_arguments)]
+fn club_line(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, club: ClubId, key: &str, amount: i32, color: egui::Color32) {
+    egui::Frame::new().fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(8).inner_margin(12).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.horizontal(|ui| {
+            widgets::crest(ui, files, world, club, 32.0);
+            ui.add_space(8.0);
+            let text = t.text(key, Some(&args([("club", world.club(club).name.clone()), ("price", format::money(t, amount as i64).trim_end().to_owned())])));
+            ui.add(egui::Label::new(egui::RichText::new(text).font(theme::bold(14.0)).color(color)).wrap());
+        });
+    });
 }
 
 /// `a.ce`: squad numbering ("Numeração do elenco").

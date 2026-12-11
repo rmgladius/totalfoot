@@ -18,9 +18,8 @@ use crate::screens::widgets;
 use crate::{glyphs, motion, theme};
 
 /// The feed of notices, read on start (the `main` branch of the repository).
-pub const FEED_URL: &str = "https://raw.githubusercontent.com/Brasfoot-Next/brasfoot-next/main/notices.json";
-/// The project's Discord server.
-pub const DISCORD_URL: &str = "https://discord.gg/Hf6BXCdGzK";
+/// Not the project's: TotalFoot's own announcements.
+pub const FEED_URL: &str = "https://raw.githubusercontent.com/rmgladius/totalfoot/main/notices.json";
 
 /// How long a notice that goes away on its own stays, and its fades.
 const DEFAULT_SECONDS: f64 = 6.0;
@@ -236,14 +235,8 @@ pub fn start(ctx: &egui::Context) {
 
 /// The announcements this build carries.
 fn announcements() -> Vec<Notice> {
-    vec![
-        Notice::new(Kind::Community, Text::key("notice-discord-title"))
-            .body(Text::key("notice-discord-body"))
-            .action(Text::key("notice-discord-action"), Action::Url(DISCORD_URL.to_owned()))
-            .once("discord-invite")
-            .sticky()
-            .delay(2.5),
-    ]
+    // Not the project's: no invitation to the original's Discord
+    Vec::new()
 }
 
 /// Draws the notices in the bottom right corner, the newest on top of the stack; called once per frame after the screen.
@@ -543,7 +536,7 @@ fn seen_path() -> std::path::PathBuf {
 }
 
 #[cfg(target_arch = "wasm32")]
-const SEEN_KEY: &str = "brasfoot-next-notices";
+const SEEN_KEY: &str = "totalfoot-notices";
 
 fn load_seen() -> HashSet<String> {
     // tests and screenshots: nothing remembered, nothing written

@@ -34,7 +34,7 @@ youth-history-best-player-line = Craque: { $name } ({ $club }, { $average })
 
 ## The juniors tab (BaseDialog.abaAcademia), with several juniors picked at once
 youth-column-status = Status
-youth-column-on-pitch = Em campo
+youth-column-on-pitch = Overall
 youth-column-potential = Potencial (olheiro)
 youth-column-games = J
 youth-column-goals = G
@@ -136,7 +136,7 @@ youth-scout-order-rating = Nota média
 youth-scout-order-pitch = Força em campo (estimada)
 youth-scout-order-age = Menor idade
 youth-column-club = Clube
-youth-column-on-pitch-estimate = Em campo (est.)
+youth-column-on-pitch-estimate = Overall (est.)
 youth-scout-empty = Nenhum júnior encontrado com esses filtros.
 youth-scout-buy = Propor Compra para a Base
 youth-scout-send = Mandar Olheiro Observar ({ $cost })
@@ -187,6 +187,30 @@ youth-evolution-empty = A evolução é registrada a cada rodada a partir de ago
 ## The realistic academy: plan and staff tabs (not in the mod, BASE_REALISTA)
 youth-tab-plan = Planejamento
 youth-tab-staff = Comissão da base
+youth-tab-market = Mercado da Base
+youth-market-intro = As propostas que os clubes mandam pelos seus juniores ficam aqui por 14 dias. Para vender um júnior que ninguém pediu, escolha ele e veja quem paga por ele agora.
+youth-market-days-left = { $days ->
+        [0] hoje
+        [one] 1 dia
+       *[other] { $days } dias
+    }
+youth-market-column-expires = Vence em
+youth-market-no-offers = Nenhuma proposta no momento. Os clubes mandam propostas durante as janelas de transferências.
+youth-market-juniors-title = SEUS JUNIORES ({ $count })
+youth-market-column-position = Pos
+youth-market-column-rating = Overall
+youth-market-column-value = Valor
+youth-market-find = Ver interessados
+youth-market-bids-empty-title = INTERESSADOS
+youth-market-bids-hint = Escolha um júnior na lista e clique em Ver interessados.
+youth-market-bids-title = INTERESSADOS EM { $player }
+youth-market-no-bids = Nenhum clube se interessou por ele agora. Os olheiros só pagam por quem eles acham que vai ser bom.
+youth-market-column-club = Clube
+youth-market-column-reputation = Tamanho
+youth-market-sell = Vender
+youth-market-sell-to = Vender ao { $club } por { $fee }
+youth-market-sold = { $player } vendido ao { $club } por { $fee }.
+youth-market-not-sold = A venda não aconteceu: o júnior já não está na sua base.
 youth-plan-rules-title = REGRAS DO ASSISTENTE
 youth-plan-coordinator = Coordenador de base: { $stars }
 youth-plan-coordinator-none = Sem coordenador: nada roda sozinho. As sugestões ao lado continuam disponíveis para você aplicar.

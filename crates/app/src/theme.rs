@@ -56,6 +56,8 @@ pub const BAND_RED: Color32 = Color32::from_rgb(0xbf, 0x02, 0x01);
 pub const BAND_BLUE: Color32 = Color32::from_rgb(0x2f, 0x6f, 0xd6);
 pub const BAND_YELLOW: Color32 = Color32::from_rgb(0xe0, 0xb8, 0x1d);
 pub const STAR: Color32 = Color32::from_rgb(0xf5, 0xc5, 0x42);
+/// The silver star's color.
+pub const SILVER: Color32 = Color32::from_rgb(0xc8, 0xcf, 0xd8);
 pub const BAD: Color32 = Color32::from_rgb(0xe5, 0x48, 0x4d);
 pub const GOOD: Color32 = Color32::from_rgb(0x4c, 0xc3, 0x8a);
 pub const WARN: Color32 = Color32::from_rgb(0xc9, 0xa2, 0x27);

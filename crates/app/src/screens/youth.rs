@@ -91,7 +91,7 @@ impl YouthState {
 
 const TABS: [&str; 5] = ["youth-tab-academy", "youth-tab-championship", "youth-tab-scouting", "youth-tab-graduates", "youth-tab-titles"];
 /// The realistic academy's tabs, on the player's own club (`BASE_REALISTA`).
-const PLAN_TABS: [&str; 2] = ["youth-tab-plan", "youth-tab-staff"];
+const PLAN_TABS: [&str; 3] = ["youth-tab-plan", "youth-tab-staff", "youth-tab-market"];
 
 pub fn window(
     s: &mut CareerScreen,
@@ -178,6 +178,7 @@ fn body(
         3 => tab_graduates(s, state, ui, t, files),
         5 => crate::screens::youth_plan::tab_plan(s, state, ui, t, files),
         6 => crate::screens::youth_plan::tab_staff(s, state, ui, t, files),
+        7 => crate::screens::youth_plan::tab_market(s, state, ui, t, files),
         _ => tab_titles(s, ui, t, files),
     }
 
@@ -220,7 +221,8 @@ fn academy_columns(world: &brasfoot_model::world::World) -> Vec<player_table::Co
     c.extend([ON_PITCH, POTENTIAL]);
     c.extend(player_table::standard_columns(world, &[S::YouthAge, S::Traits]));
     c.extend([GAMES, GOALS, ASSISTS, AVERAGE]);
-    c.extend(player_table::standard_columns(world, &[S::Value, S::Salary, S::Energy, S::Rating]));
+    // not in the original: no "Overall" at the end; "Overall" is the column after the skills
+    c.extend(player_table::standard_columns(world, &[S::Value, S::Salary, S::Energy]));
     c
 }
 
@@ -240,9 +242,10 @@ fn academy_row(s: &CareerScreen, t: &Translator, p: PlayerId, xi: &[PlayerId], c
     let mut cells = vec![(status, n(rank))];
     cells.extend(player_table::standard_cells(world, t, p, context, &[S::Position, S::Marker, S::Name, S::Side, S::Skills]));
     // Motor.melhorValor (Motor.NOMES[melhorTipo])
-    let value = brasfoot_engine::tactics::best_value(world, p);
+    // not in the original: with the stars, as the squad's "Overall", and coloured
+    let value = brasfoot_engine::tactics::best_value(world, p) + brasfoot_engine::stars::squad_bonus(world, p);
     let kind = brasfoot_engine::tactics::best_kind(world, p);
-    cells.push((Cell::text(t.text("youth-on-pitch", Some(&args([("value", value.to_string()), ("slot", findings::slot_name(t, kind))])))), n(value as f64)));
+    cells.push((Cell::Text(t.text("youth-on-pitch", Some(&args([("value", value.to_string()), ("slot", findings::slot_name(t, kind))]))), theme::rating_color(value), true), n(value as f64)));
     // Base.relatorio: the scout's range and label
     match academy::youth_report(world, &s.career.systems.config, p) {
         Some(r) => {
@@ -264,7 +267,7 @@ fn academy_row(s: &CareerScreen, t: &Translator, p: PlayerId, xi: &[PlayerId], c
         Some(e) => cells.push((Cell::Text(format::rating_two(t, e.average()), widgets::rating_color(e.average()), false), n(e.average()))),
         None => cells.push((Cell::text("-"), n(-1.0))),
     }
-    cells.extend(player_table::standard_cells(world, t, p, context, &[S::Value, S::Salary, S::Energy, S::Rating]));
+    cells.extend(player_table::standard_cells(world, t, p, context, &[S::Value, S::Salary, S::Energy]));
     player_table::Row { player: p, cells }
 }
 
@@ -807,7 +810,7 @@ fn tab_scouting(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui,
             // Olheiros.campo(p, vaga) (Motor.NOMES[Motor.tipo(vaga)])
             let estimate = scouts::estimate_in(world, p, scouts::report_slot(world, p));
             let kind = brasfoot_engine::tactics::best_kind(world, p);
-            cells.push((Cell::text(t.text("youth-on-pitch", Some(&args([("value", estimate.to_string()), ("slot", findings::slot_name(t, kind))])))), n(estimate as f64)));
+            cells.push((Cell::Text(t.text("youth-on-pitch", Some(&args([("value", estimate.to_string()), ("slot", findings::slot_name(t, kind))]))), theme::rating_color(estimate), true), n(estimate as f64)));
             match academy::youth_report(world, &s.career.systems.config, p) {
                 Some(r) => {
                     let label = t.text(report_short_key(r.label), None);

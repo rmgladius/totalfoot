@@ -17,7 +17,8 @@ fn main() -> eframe::Result {
         viewport: egui::ViewportBuilder::default()
             .with_title(&title)
             .with_inner_size([1360.0, 860.0])
-            .with_min_inner_size([1100.0, 700.0]),
+            .with_min_inner_size([1100.0, 700.0])
+            .with_icon(icon()),
         ..Default::default()
     };
     let mut options = options;
@@ -41,6 +42,16 @@ fn main() -> eframe::Result {
             Ok(Box::new(App::new(translator, GameFiles::locate().with_patches(Library::open()))))
         }),
     )
+}
+
+/// Not in the original: the window's icon, the crest of assets/icon.png (tools/icon/icon.py).
+#[cfg(not(target_arch = "wasm32"))]
+fn icon() -> eframe::egui::IconData {
+    let image = image::load_from_memory(include_bytes!("../assets/icon.png")).map(|i| i.to_rgba8());
+    match image {
+        Ok(i) => eframe::egui::IconData { width: i.width(), height: i.height(), rgba: i.into_raw() },
+        Err(_) => eframe::egui::IconData::default(),
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

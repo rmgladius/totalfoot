@@ -13,7 +13,7 @@ use eframe::egui::{self, Color32};
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
 use crate::screens::controls;
-use crate::screens::modkit::{self, Cell, GOLD, GOLD_DARK};
+use crate::screens::modkit::{self, Cell, GOLD, GOLD_DARK, SortKey};
 use crate::screens::widgets;
 use crate::screens::youth::{Pending, YouthState};
 use crate::{format, theme};
@@ -34,6 +34,15 @@ pub struct PlanState {
     suggestion: Option<usize>,
     offer: Option<usize>,
     log: Option<usize>,
+    /// The market tab: the junior picked, the clubs that bid for him (asked with the button)
+    /// and the bid picked.
+    junior: Option<usize>,
+    bids: Option<(PlayerId, Vec<(ClubId, i64)>)>,
+    bid: Option<usize>,
+    /// The column each table of the market tab is sorted by, and whether from the biggest.
+    offer_sort: Option<(usize, bool)>,
+    junior_sort: Option<(usize, bool)>,
+    bid_sort: Option<(usize, bool)>,
     candidates: Option<Vec<YouthStaffMember>>,
     candidate: Option<usize>,
 }
@@ -250,42 +259,6 @@ fn suggestions_panel(s: &mut CareerScreen, state: &mut YouthState, club: ClubId,
     ui.add_space(8.0);
 
     let world = &s.career.world;
-    let offers = world.mods.youth_plan.offers.clone();
-    section(ui, &t.text("youth-plan-offers-title", Some(&args([("count", offers.len().to_string())]))));
-    let rows: Vec<Vec<Cell>> = offers
-        .iter()
-        .map(|o| {
-            let x = world.player(o.player);
-            let buyer = world.club_by_game_id(o.buyer).map(|c| world.club(c).name.clone()).unwrap_or_default();
-            let projected = projected.get(&o.player).map_or("-".to_string(), |v| v.to_string());
-            vec![Cell::flagged(&x.name, x.country), Cell::from(x.age), Cell::from(projected), Cell::from(buyer), Cell::from(format::money_short(t, o.fee))]
-        })
-        .collect();
-    let columns = modkit::columns(
-        t,
-        &[("youth-plan-column-player", 200.0), ("youth-plan-column-age", 50.0), ("youth-plan-column-projected", 110.0), ("youth-plan-column-buyer", 170.0), ("youth-plan-column-fee", 100.0)],
-    );
-    modkit::select_table(ui, files, "youth-plan-offers", &columns, &rows, &mut state.plan.offer, 90.0);
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
-        let picked = state.plan.offer.filter(|&i| i < offers.len());
-        for (key, accept) in [("youth-plan-offer-accept", true), ("youth-plan-offer-decline", false)] {
-            if controls::button(ui, &t.text(key, None), if accept { controls::Kind::Primary } else { controls::Kind::Secondary }, picked.is_some()).clicked()
-                && let Some(i) = picked
-            {
-                let career = &mut s.career;
-                let sold = career.systems.with(&mut career.world, &mut career.runtime, |m| m.answer_youth_offer(i, accept));
-                if sold {
-                    state.status = Some((t.text("youth-plan-offer-sold", None), theme::GOOD));
-                }
-                state.plan.offer = None;
-                state.mark_changed();
-            }
-        }
-    });
-    ui.add_space(8.0);
-
-    let world = &s.career.world;
     let log = &world.mods.youth_plan.log;
     section(ui, &t.text("youth-plan-log-title", None));
     let rows: Vec<Vec<Cell>> = log
@@ -307,6 +280,182 @@ fn suggestions_panel(s: &mut CareerScreen, state: &mut YouthState, club: ClubId,
     );
     let rest = (ui.available_height() - 4.0).max(60.0);
     modkit::select_table(ui, files, "youth-plan-log", &columns, &rows, &mut state.plan.log, rest);
+}
+
+/// Tab 7, "Mercado da Base" (not in the mod): the offers the AI clubs made for the juniors, and
+/// the clubs that would buy a junior now, with their price.
+pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
+    let club = state.club;
+    let world = &s.career.world;
+    let today = world.today_millis();
+    let offers = world.mods.youth_plan.offers.clone();
+    let juniors: Vec<PlayerId> = world.club(club).youth_squad.clone();
+    let projected = youth_plan::projections(world, club, &juniors.iter().copied().chain(offers.iter().map(|o| o.player)).collect::<Vec<_>>());
+    ui.label(egui::RichText::new(t.text("youth-market-intro", None)).font(theme::regular(12.0)).color(theme::MUTED));
+    ui.add_space(6.0);
+
+    section(ui, &t.text("youth-plan-offers-title", Some(&args([("count", offers.len().to_string())]))));
+    let rows: Vec<Vec<Cell>> = offers
+        .iter()
+        .map(|o| {
+            let x = world.player(o.player);
+            let buyer = world.club_by_game_id(o.buyer).map(|c| world.club(c).name.clone()).unwrap_or_default();
+            let projected = projected.get(&o.player).map_or("-".to_string(), |v| v.to_string());
+            let left = youth_plan::offer_days_left(o.day, today);
+            vec![Cell::flagged(&x.name, x.country), Cell::from(x.age), Cell::from(projected), Cell::from(buyer), Cell::from(format::money_short(t, o.fee)), Cell::from(t.text("youth-market-days-left", Some(&args([("days", left)]))))]
+        })
+        .collect();
+    let keys: Vec<Vec<SortKey>> = offers
+        .iter()
+        .map(|o| {
+            let x = world.player(o.player);
+            let buyer = world.club_by_game_id(o.buyer).map(|c| world.club(c).name.clone()).unwrap_or_default();
+            vec![
+                SortKey::Text(x.name.clone()),
+                SortKey::Number(x.age as f64),
+                SortKey::Number(projected.get(&o.player).copied().unwrap_or(-1) as f64),
+                SortKey::Text(buyer),
+                SortKey::Number(o.fee as f64),
+                SortKey::Number(youth_plan::offer_days_left(o.day, today) as f64),
+            ]
+        })
+        .collect();
+    let columns = modkit::columns(
+        t,
+        &[("youth-plan-column-player", 200.0), ("youth-plan-column-age", 50.0), ("youth-plan-column-projected", 110.0), ("youth-plan-column-buyer", 170.0), ("youth-plan-column-fee", 100.0), ("youth-market-column-expires", 90.0)],
+    );
+    if rows.is_empty() {
+        ui.label(egui::RichText::new(t.text("youth-market-no-offers", None)).font(theme::regular(12.0)).color(theme::MUTED));
+    } else {
+        modkit::sorted_select_table(ui, files, "youth-market-offers", &columns, &rows, &keys, &mut state.plan.offer_sort, &mut state.plan.offer, 90.0);
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            let picked = state.plan.offer.filter(|&i| i < offers.len());
+            for (key, accept) in [("youth-plan-offer-accept", true), ("youth-plan-offer-decline", false)] {
+                if controls::button(ui, &t.text(key, None), if accept { controls::Kind::Primary } else { controls::Kind::Secondary }, picked.is_some()).clicked()
+                    && let Some(i) = picked
+                {
+                    let career = &mut s.career;
+                    let sold = career.systems.with(&mut career.world, &mut career.runtime, |m| m.answer_youth_offer(i, accept));
+                    if sold {
+                        state.status = Some((t.text("youth-plan-offer-sold", None), theme::GOOD));
+                    }
+                    state.plan.offer = None;
+                    state.plan.bids = None;
+                    state.mark_changed();
+                }
+            }
+        });
+    }
+    ui.add_space(10.0);
+
+    let half = ((ui.available_height() - 60.0) / 2.0).max(90.0);
+    ui.horizontal_top(|ui| {
+        // the juniors
+        ui.vertical(|ui| {
+            let world = &s.career.world;
+            ui.set_width((ui.available_width() * 0.55).max(300.0));
+            section(ui, &t.text("youth-market-juniors-title", Some(&args([("count", juniors.len().to_string())]))));
+            let rows: Vec<Vec<Cell>> = juniors
+                .iter()
+                .map(|&p| {
+                    let x = world.player(p);
+                    let projected = projected.get(&p).map_or("-".to_string(), |v| v.to_string());
+                    vec![
+                        Cell::flagged(&x.name, x.country),
+                        Cell::from(widgets::position_short(t, x.position)),
+                        Cell::from(x.age),
+                        Cell::from(brasfoot_engine::tactics::best_value(world, p)),
+                        Cell::from(projected),
+                        Cell::from(format::money_short(t, x.market_value as i64)),
+                    ]
+                })
+                .collect();
+            let keys: Vec<Vec<SortKey>> = juniors
+                .iter()
+                .map(|&p| {
+                    let x = world.player(p);
+                    vec![
+                        SortKey::Text(x.name.clone()),
+                        // goalkeepers first, as the game lists the positions
+                        SortKey::Number(-(x.position as f64)),
+                        SortKey::Number(x.age as f64),
+                        SortKey::Number(brasfoot_engine::tactics::best_value(world, p) as f64),
+                        SortKey::Number(projected.get(&p).copied().unwrap_or(-1) as f64),
+                        SortKey::Number(x.market_value as f64),
+                    ]
+                })
+                .collect();
+            let columns = modkit::columns(
+                t,
+                &[("youth-plan-column-player", 200.0), ("youth-market-column-position", 50.0), ("youth-plan-column-age", 50.0), ("youth-market-column-rating", 60.0), ("youth-plan-column-projected", 100.0), ("youth-market-column-value", 90.0)],
+            );
+            let before = state.plan.junior;
+            modkit::sorted_select_table(ui, files, "youth-market-juniors", &columns, &rows, &keys, &mut state.plan.junior_sort, &mut state.plan.junior, half * 2.0 - 40.0);
+            if state.plan.junior != before {
+                state.plan.bids = None;
+                state.plan.bid = None;
+            }
+            ui.add_space(4.0);
+            let picked = state.plan.junior.and_then(|i| juniors.get(i).copied());
+            if controls::button(ui, &t.text("youth-market-find", None), controls::Kind::Primary, picked.is_some()).clicked()
+                && let Some(p) = picked
+            {
+                let career = &mut s.career;
+                let bids = career.systems.with(&mut career.world, &mut career.runtime, |m| m.youth_bids(p));
+                state.plan.bids = Some((p, bids));
+                state.plan.bid = None;
+            }
+        });
+        ui.add_space(12.0);
+        // the clubs that bid for the junior picked
+        ui.vertical(|ui| {
+            let world = &s.career.world;
+            let Some((p, bids)) = state.plan.bids.clone() else {
+                section(ui, &t.text("youth-market-bids-empty-title", None));
+                ui.label(egui::RichText::new(t.text("youth-market-bids-hint", None)).font(theme::regular(12.0)).color(theme::MUTED));
+                return;
+            };
+            section(ui, &t.text("youth-market-bids-title", Some(&args([("player", world.player(p).name.clone())]))));
+            if bids.is_empty() {
+                ui.label(egui::RichText::new(t.text("youth-market-no-bids", None)).font(theme::regular(12.0)).color(theme::MUTED));
+                return;
+            }
+            let rows: Vec<Vec<Cell>> = bids
+                .iter()
+                .map(|&(c, fee)| {
+                    let club = world.club(c);
+                    vec![Cell::flagged(&club.name, club.country), Cell::colored(stars(club.reputation), GOLD), Cell::strong(format::money_short(t, fee))]
+                })
+                .collect();
+            let keys: Vec<Vec<SortKey>> = bids.iter().map(|&(c, fee)| vec![SortKey::Text(world.club(c).name.clone()), SortKey::Number(world.club(c).reputation as f64), SortKey::Number(fee as f64)]).collect();
+            let columns = modkit::columns(t, &[("youth-market-column-club", 200.0), ("youth-market-column-reputation", 90.0), ("youth-plan-column-fee", 100.0)]);
+            modkit::sorted_select_table(ui, files, "youth-market-bids", &columns, &rows, &keys, &mut state.plan.bid_sort, &mut state.plan.bid, half * 2.0 - 40.0);
+            ui.add_space(4.0);
+            let picked = state.plan.bid.and_then(|i| bids.get(i).copied());
+            let label = match picked {
+                Some((c, fee)) => t.text("youth-market-sell-to", Some(&args([("club", world.club(c).name.clone()), ("fee", format::money_short(t, fee))]))),
+                None => t.text("youth-market-sell", None),
+            };
+            if controls::button(ui, &label, controls::Kind::Primary, picked.is_some()).clicked()
+                && let Some((buyer, fee)) = picked
+            {
+                let name = world.player(p).name.clone();
+                let buyer_name = world.club(buyer).name.clone();
+                let career = &mut s.career;
+                let sold = career.systems.with(&mut career.world, &mut career.runtime, |m| m.sell_junior(p, buyer, fee));
+                state.status = Some(if sold {
+                    (t.text("youth-market-sold", Some(&args([("player", name), ("club", buyer_name), ("fee", format::money_short(t, fee))]))), theme::GOOD)
+                } else {
+                    (t.text("youth-market-not-sold", None), theme::WARN)
+                });
+                state.plan.bids = None;
+                state.plan.bid = None;
+                state.plan.junior = None;
+                state.mark_changed();
+            }
+        });
+    });
 }
 
 /// Tab 6, "Comissão da base": the four roles, the month's candidates, hiring and firing.

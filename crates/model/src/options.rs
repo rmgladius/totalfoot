@@ -41,6 +41,14 @@ pub struct GameOptions {
     pub new_cup_format: bool,
     pub theme_color: i32,
     pub show_auctions: bool,
+    /// Not in the original: the career lets the automatic coach be used, with a share of the
+    /// competition prizes less (`mods.auto_coach_allowed`).
+    #[serde(default = "yes")]
+    pub auto_coach_allowed: bool,
+}
+
+fn yes() -> bool {
+    true
 }
 
 impl Default for GameOptions {
@@ -81,6 +89,7 @@ impl Default for GameOptions {
             new_cup_format: true,
             theme_color: 0,
             show_auctions: false,
+            auto_coach_allowed: true,
         }
     }
 }

@@ -1,7 +1,12 @@
 [package]
 name = "brasfoot-next"
-version = "0.2.35"
+version = "1.0.0"
 edition = "2024"
+
+# Not the project's: the game is TotalFoot, its executable `totalfoot`
+[[bin]]
+name = "totalfoot"
+path = "src/main.rs"
 
 [dependencies]
 brasfoot-i18n.workspace = true

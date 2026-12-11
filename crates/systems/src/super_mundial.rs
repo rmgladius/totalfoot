@@ -746,8 +746,10 @@ impl Mod<'_> {
     }
 
     /// `pagar(ah, long, ah)`: the human club's cash (category 3), an AI club's fortune.
-    fn pay_prize(&mut self, club: Option<ClubId>, amount: i64) {
+    fn pay_prize(&mut self, club: Option<ClubId>, amount: i64, competition: Option<CompetitionId>) {
         let Some(club) = club else { return };
+        // not in the mod: less with the automatic coach
+        let amount = self.world.auto_coach_prize(club, competition, amount);
         if amount <= 0 {
             return;
         }
@@ -765,7 +767,7 @@ impl Mod<'_> {
         let times = clubs_by_id(self.world);
         for i in 0..slots.len() {
             let fee = participation_fee(slots, i, &europe);
-            self.pay_prize(times.get(&slots[i].club).copied(), fee);
+            self.pay_prize(times.get(&slots[i].club).copied(), fee, None);
         }
     }
 
@@ -798,10 +800,10 @@ impl Mod<'_> {
         let groups = self.world.game_match(matches[0]).stage.is_none_or(|s| self.world.stage(s).class != StageKind::Knockout);
         for &m in matches {
             let g = self.world.game_match(m);
-            let (home, away, a, b) = (g.home, g.away, g.home_goals, g.away_goals);
+            let (home, away, a, b, competition) = (g.home, g.away, g.home_goals, g.away_goals, g.competition);
             if groups {
-                self.pay_prize(home, if a > b { WIN } else if a == b { DRAW } else { 0 });
-                self.pay_prize(away, if b > a { WIN } else if a == b { DRAW } else { 0 });
+                self.pay_prize(home, if a > b { WIN } else if a == b { DRAW } else { 0 }, competition);
+                self.pay_prize(away, if b > a { WIN } else if a == b { DRAW } else { 0 }, competition);
             } else {
                 let amount = match matches.len() {
                     8 => ROUND_OF_16,
@@ -809,8 +811,8 @@ impl Mod<'_> {
                     2 => SEMI_FINALS,
                     _ => 0,
                 };
-                self.pay_prize(home, amount);
-                self.pay_prize(away, amount);
+                self.pay_prize(home, amount, competition);
+                self.pay_prize(away, amount, competition);
             }
         }
         // Jornal.noticia: the human club's knockout money is news only
@@ -820,8 +822,8 @@ impl Mod<'_> {
     fn close_edition(&mut self, year: i32, tournament: CompetitionId) {
         let champion = champion_now(self.world, tournament).expect("the edition's champion");
         let runner_up = runner_up_now(self.world, tournament);
-        self.pay_prize(Some(champion), CHAMPION);
-        self.pay_prize(runner_up, RUNNER_UP);
+        self.pay_prize(Some(champion), CHAMPION, Some(tournament));
+        self.pay_prize(runner_up, RUNNER_UP, Some(tournament));
         let dates = self.world.mods.super_mundial.days.get(&year).cloned().unwrap_or_default();
         let mut matches = Vec::new();
         let mut last_four: Vec<ClubId> = Vec::new();

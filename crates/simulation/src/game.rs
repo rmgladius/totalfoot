@@ -1,7 +1,7 @@
 // Port of the day loop of best.f: V() -> ap() (a match day) or aa() (a new season), and at()
 // with what it calls. Parts still to port stop with `unported!`.
 
-use brasfoot_model::ids::StageId;
+use brasfoot_model::ids::{PlayerId, StageId};
 use brasfoot_model::saved::StageKind;
 
 use crate::Sim;
@@ -35,6 +35,7 @@ impl Sim<'_> {
 
     /// `f.ap()` without a human club waiting for its line-up.
     fn play_match_day(&mut self) {
+        self.national_day_energy();
         self.pick_ai_lineups();
         self.play_today();
         self.after_day();
@@ -46,6 +47,7 @@ impl Sim<'_> {
 
     /// `f.at()`
     pub(crate) fn after_day(&mut self) {
+        let played = self.today_matches();
         self.after_matches();
         self.teams_of_the_round();
         let today = self.world.game.day as usize;
@@ -60,6 +62,8 @@ impl Sim<'_> {
         }
         // f.aB(): at.mx() only clears the competitions' transient lists (tV, tW).
         self.day_tasks(false);
+        // not in the original: the human coaches' jobs at their national teams
+        self.national_jobs_after_day(&played);
         let today_ms = self.world.today_millis();
         for p in self.world.game.players.clone() {
             let pl = self.world.player(p);
@@ -68,6 +72,11 @@ impl Sim<'_> {
             }
         }
         self.next_day();
+        // not in the original: the friendlies of a human's national team
+        self.national_friendlies();
+        // not in the original: the national teams' injured and the energy of their players
+        self.national_covers();
+        self.national_day_energy();
     }
 
     /// `f.as()`
@@ -76,14 +85,20 @@ impl Sim<'_> {
         for m in self.today_matches() {
             self.after_match(m);
         }
-        for p in self.world.game.players.clone() {
-            let human = self.world.player(p).club.is_some_and(|c| self.world.club(c).human);
-            self.world.player_mut(p).recover_between_matches(human);
+        let carries_over = brasfoot_engine::energy::carries_over(self.world);
+        if carries_over {
+            self.remember_club_energy();
+            self.rest_until_next_day();
+        } else {
+            for p in self.world.game.players.clone() {
+                let human = self.world.player(p).club.is_some_and(|c| self.world.club(c).human);
+                self.world.player_mut(p).recover_between_matches(human);
+            }
         }
         for p in self.world.game.youth_players.clone() {
             self.world.player_mut(p).fitness = 100;
         }
-        if kind == 7 || kind == 9 {
+        if (kind == 7 || kind == 9) && !carries_over {
             for country in self.world.game.countries.clone() {
                 let Some(team) = self.world.country(country).national_team else { continue };
                 for p in self.world.club(team).squad.clone() {
@@ -98,6 +113,71 @@ impl Sim<'_> {
         let mut coaches = self.world.game.coaches.clone();
         coaches.sort_by(|&a, &b| crate::sorting::coaches(self.world, a, b));
         self.world.game.coaches = coaches;
+    }
+
+    /// Not in the original, where everyone gets back a fixed share at each match day
+    /// (`F.fr`): with energy carrying over, every player rests the days until the next match
+    /// day, with his club's doctor (`energy::recovery`); after the last one of the season
+    /// everyone is back to full.
+    /// Not in the original: the energy each player of today's club matches ended with, from
+    /// which he joins his national team (`energy::national_start`).
+    fn remember_club_energy(&mut self) {
+        for m in self.today_matches() {
+            let g = self.world.game_match(m);
+            if [g.home, g.away].into_iter().flatten().any(|c| brasfoot_engine::clubs::is_national_team(self.world, c)) {
+                continue;
+            }
+            let played: Vec<PlayerId> = [&g.home_starters, &g.home_played, &g.home_list_fl, &g.away_starters, &g.away_played, &g.away_list_fm].into_iter().flatten().copied().collect();
+            for p in played {
+                let player = self.world.player_mut(p);
+                player.club_match_energy = Some(player.fitness);
+            }
+        }
+    }
+
+    /// Not in the original: on a day of national teams' matches, their players come with the
+    /// energy of their last club match and a rest on top (`energy::national_start`). The same
+    /// again changes nothing.
+    fn national_day_energy(&mut self) {
+        if !brasfoot_engine::energy::carries_over(self.world) {
+            return;
+        }
+        for m in self.today().matches.clone() {
+            let g = self.world.game_match(m);
+            for team in [g.home, g.away].into_iter().flatten() {
+                if !brasfoot_engine::clubs::is_national_team(self.world, team) {
+                    continue;
+                }
+                for p in self.world.club(team).squad.clone() {
+                    let start = brasfoot_engine::energy::national_start(self.world.player(p));
+                    self.world.player_mut(p).fitness = start;
+                }
+            }
+        }
+    }
+
+    fn rest_until_next_day(&mut self) {
+        const DAY: i64 = 86_400_000;
+        let today = self.world.game.day.max(0) as usize;
+        let days = match (self.world.game.days.get(today), self.world.game.days.get(today + 1)) {
+            (Some(now), Some(next)) => ((next.date - now.date) as f64 / DAY as f64).round() as i64,
+            _ => 60,
+        };
+        let mut everyone = self.world.game.players.clone();
+        // the national teams' players without a club, outside the game's list
+        let listed: std::collections::HashSet<PlayerId> = everyone.iter().copied().collect();
+        for country in self.world.game.countries.clone() {
+            let Some(team) = self.world.country(country).national_team else { continue };
+            everyone.extend(self.world.club(team).squad.iter().copied().filter(|p| self.world.player(*p).club.is_none() && !listed.contains(p)));
+        }
+        for p in everyone {
+            let club = self.world.player(p).club;
+            let level = brasfoot_engine::energy::doctor_level(self.world, club);
+            let draw = self.runtime.rng.fresh_int(1001) as f64 / 1000.0;
+            let load = brasfoot_engine::energy::week_load(self.world, club);
+            let amount = brasfoot_engine::energy::recovery(level, days, draw, self.world.player(p).age, load);
+            self.world.player_mut(p).recover(amount);
+        }
     }
 
     /// `f.an()`: today's national league rounds pick their team of the round (`Z.a(f.s)`).
@@ -169,6 +249,11 @@ impl Sim<'_> {
                 let smart = self.world.mods.smart_ai;
                 for club in self.clubs_playing_in_month(month) {
                     if !smart && !self.world.club(club).human {
+                        continue;
+                    }
+                    // not in the original: a human's national team pays no wages, its players'
+                    // clubs do
+                    if brasfoot_engine::clubs::is_national_team(self.world, club) {
                         continue;
                     }
                     let wages = self.world.club_wages(club);

@@ -9,9 +9,10 @@ use std::time::{Duration, Instant};
 #[cfg(target_arch = "wasm32")]
 use web_time::{Duration, Instant};
 
+use brasfoot_engine::auto_coach::{self, Change, Look, Reason, TacticChange};
 use brasfoot_engine::simulate::event_kind;
 use brasfoot_i18n::{Translator, args};
-use brasfoot_model::ids::{ClubId, MatchId};
+use brasfoot_model::ids::{ClubId, MatchId, PlayerId};
 use brasfoot_model::saved::MatchEvent;
 use brasfoot_model::world::World;
 use brasfoot_simulation::human::round::{LiveRound, LiveRow};
@@ -65,6 +66,25 @@ struct SubstitutionsWindow {
     selected: Option<usize>,
     /// Opened this frame: the key that opened it does not close it.
     fresh: bool,
+    /// Not in the original: the automatic coach's suggestions for the human's side.
+    advice: Option<CoachAdvice>,
+}
+
+/// Not in the original: what the automatic coach suggests, worked out again only when the
+/// match on screen changes (a substitution, a tactic).
+struct CoachAdvice {
+    key: AdviceKey,
+    changes: Vec<Change>,
+    tactic: Option<TacticChange>,
+}
+
+#[derive(PartialEq)]
+struct AdviceKey {
+    places: [Vec<Option<PlayerId>>; 2],
+    tactics: [Vec<i32>; 2],
+    goals: [i32; 2],
+    clock: (i32, i32),
+    left: i32,
 }
 
 impl RoundState {
@@ -143,6 +163,7 @@ fn open_substitutions(s: &CareerScreen, state: &mut RoundState, m: MatchId, half
         dragging: None,
         selected: None,
         fresh: true,
+        advice: None,
     });
 }
 
@@ -627,7 +648,8 @@ fn substitutions_window(s: &mut CareerScreen, state: &RoundState, w: &mut Substi
             // the pitch
             ui.vertical(|ui| {
                 // the pitch takes the height there is, at the original's 2:3
-                let height = (ui.available_height() - 58.0).clamp(300.0, 600.0);
+                // the formation's line and the legend's two rows below
+                let height = (ui.available_height() - 78.0).clamp(300.0, 600.0);
                 let size = vec2(height * 2.0 / 3.0, height);
                 let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
                 paint_pitch(ui.painter(), rect);
@@ -702,7 +724,15 @@ fn substitutions_window(s: &mut CareerScreen, state: &RoundState, w: &mut Substi
                     menu::panel().show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         if editable {
-                            widgets::tactics_combos(ui, t, "match-tactics", &mut s.career.world.club_mut(club).tactics);
+                            // not in the original: with the automatic coach on, the tactic is his
+                            let automatic = s.career.world.mods.auto_coach;
+                            let combos = ui.add_enabled_ui(!automatic, |ui| widgets::tactics_combos(ui, t, "match-tactics", &mut s.career.world.club_mut(club).tactics)).response;
+                            if automatic {
+                                combos.on_disabled_hover_text(t.text("coach-tactics-locked", None));
+                            }
+                            ui.add_space(8.0);
+                            ui.separator();
+                            coach_section(s, state, w, ui, t);
                         } else {
                             // not in a.cD, which hides them: the other side's tactic, as the
                             // mod's line on top tells it (Taticas.mostrarRival)
@@ -716,7 +746,7 @@ fn substitutions_window(s: &mut CareerScreen, state: &RoundState, w: &mut Substi
                 menu::panel().show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     menu::panel_title(ui, &t.text("match-substitutions-events", None), |_| {});
-                    egui::ScrollArea::vertical().id_salt("match-events").max_height((ui.available_height() - 64.0).max(60.0)).auto_shrink([false, true]).show(ui, |ui| {
+                    egui::ScrollArea::vertical().id_salt("match-events").max_height((ui.available_height() - 64.0).max(40.0)).auto_shrink([false, true]).show(ui, |ui| {
                         let world = &s.career.world;
                         for e in world.game_match(m).events.iter().filter(|e| e.done && e.kind != event_kind::ASSIST) {
                             event_line(ui, t, world, e, e.club == a);
@@ -821,7 +851,7 @@ fn rival_tactic(s: &CareerScreen, state: &RoundState, w: &SubstitutionsWindow, u
     let sides = [g.home, g.away];
     let (Some(rival), Some(mine)) = (sides[1 - human], sides[human]) else { return };
     let mut text = t.text("match-substitutions-rival-tactic", Some(&tactic_args(world, rival, Some(world.club(rival).name.clone()))));
-    if state.round.automatic_tactic(w.game_match) {
+    if state.round.automatic_tactic(w.game_match) || world.mods.auto_coach {
         text.push_str(&t.text("match-substitutions-own-automatic", Some(&tactic_args(world, mine, None))));
     }
     egui::Frame::new().fill(theme::ACCENT.gamma_multiply(0.16)).stroke(Stroke::new(1.0, theme::ACCENT.gamma_multiply(0.5))).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 7)).show(ui, |ui| {
@@ -832,6 +862,149 @@ fn rival_tactic(s: &CareerScreen, state: &RoundState, w: &SubstitutionsWindow, u
             ui.label(egui::RichText::new(text).font(theme::bold(13.0)).color(theme::TEXT));
         });
     });
+}
+
+fn advice_key(world: &World, state: &RoundState, w: &SubstitutionsWindow, side: usize) -> AdviceKey {
+    let g = world.game_match(w.game_match);
+    let tactics = |club: Option<ClubId>| club.map(|c| world.club(c).tactics.clone()).unwrap_or_default();
+    AdviceKey {
+        places: [w.grids[0].places.clone(), w.grids[1].places.clone()],
+        tactics: [tactics(g.home), tactics(g.away)],
+        goals: [g.home_goals, g.away_goals],
+        clock: (state.round.half(), state.round.minute()),
+        left: g.substitutions_left.get(side).copied().unwrap_or(0),
+    }
+}
+
+/// Not in the original: the automatic coach's suggestions for the human's side, each made with
+/// one click, under the tactics. With the coach on, his tactic is played at once.
+fn coach_section(s: &mut CareerScreen, state: &RoundState, w: &mut SubstitutionsWindow, ui: &mut egui::Ui, t: &Translator) {
+    let side = w.tab;
+    let Some(club) = ({
+        let g = s.career.world.game_match(w.game_match);
+        [g.home, g.away][side]
+    }) else {
+        return;
+    };
+    for _ in 0..2 {
+        let key = advice_key(&s.career.world, state, w, side);
+        if w.advice.as_ref().is_none_or(|a| a.key != key) {
+            let world = &s.career.world;
+            let play = auto_coach::read_match(world, w.game_match, side, state.round.half(), state.round.minute());
+            let changes = auto_coach::suggest_changes(world, &play, Look::Everything, play.substitutions_left);
+            let tactic = auto_coach::suggest_tactic(world, &play);
+            w.advice = Some(CoachAdvice { key, changes, tactic });
+        }
+        // the coach's tactic changes the forecast of the changes: once more with it played
+        let Some(tactic) = w.advice.as_ref().filter(|_| s.career.world.mods.auto_coach).and_then(|a| a.tactic.as_ref()).map(|c| c.tactic) else { break };
+        brasfoot_engine::tactics::set_club_tactic(&mut s.career.world, club, tactic);
+    }
+    let mut apply: Option<Change> = None;
+    let mut play_tactic: Option<[i32; 3]> = None;
+    ui.vertical(|ui| {
+        let tip = t.text("coach-auto-tip", None);
+        ui.horizontal(|ui| {
+            ui.label(egui::RichText::new(t.text("coach-suggestions-title", None)).font(theme::bold(13.0)));
+            // not in the original: only in a career that lets the automatic coach be used
+            if !s.career.world.mods.auto_coach_allowed {
+                return;
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let mut on = s.career.world.mods.auto_coach;
+                let label = ui.add(egui::Label::new(egui::RichText::new(t.text("coach-auto", None)).font(theme::bold(12.0))).sense(egui::Sense::click())).on_hover_text(&tip);
+                ui.add_space(6.0);
+                if menu::check(ui, on, true).on_hover_text(&tip).clicked() || label.clicked() {
+                    on = !on;
+                }
+                s.career.world.mods.auto_coach = on;
+            });
+        });
+        ui.add_space(4.0);
+        let Some(advice) = &w.advice else { return };
+        let world = &s.career.world;
+        let left = world.game_match(w.game_match).substitutions_left.get(side).copied().unwrap_or(0);
+        if let Some(c) = advice.tactic.as_ref().filter(|_| !world.mods.auto_coach) {
+            let mut a = brasfoot_i18n::Args::new();
+            a.set("style", c.tactic[0]);
+            a.set("marking", c.tactic[1]);
+            a.set("focus", c.tactic[2]);
+            let text = t.text("coach-tactic", Some(&a));
+            if suggestion_row(ui, t, &t.text("coach-tactic-label", None), theme::ACCENT, &text, &c.before, &c.after) {
+                play_tactic = Some(c.tactic);
+            }
+        }
+        for c in &advice.changes {
+            let (reason, color) = match c.reason {
+                Reason::Injured => ("coach-reason-injured", theme::BAD),
+                Reason::Keeper => ("coach-reason-keeper", theme::BAD),
+                Reason::Booked => ("coach-reason-booked", theme::WARN),
+                Reason::Tired => ("coach-reason-tired", theme::WARN),
+                Reason::Stronger => ("coach-reason-stronger", theme::GOOD),
+                Reason::MoreAttack => ("coach-reason-attack", theme::POSITION_FORWARD),
+                Reason::MoreDefence => ("coach-reason-defence", theme::POSITION_DEFENDER),
+            };
+            let text = t.text("coach-change", Some(&args([("out", world.player(c.leaving).name.clone()), ("in", world.player(c.coming).name.clone())])));
+            if suggestion_row(ui, t, &t.text(reason, None), color, &text, &c.before, &c.after) {
+                apply = Some(c.clone());
+            }
+        }
+        let shown_tactic = advice.tactic.is_some() && !world.mods.auto_coach;
+        if advice.changes.is_empty() && !shown_tactic {
+            let key = if left <= 0 { "coach-no-substitutions" } else { "coach-nothing" };
+            ui.label(egui::RichText::new(t.text(key, None)).font(theme::regular(12.0)).color(theme::MUTED));
+        }
+    });
+    if let Some(tactic) = play_tactic {
+        brasfoot_engine::tactics::set_club_tactic(&mut s.career.world, club, tactic);
+    }
+    if let Some(change) = apply {
+        apply_change(s, state, w, side, &change);
+    }
+}
+
+/// One suggestion: its kind in a chip, what to do, the chances before and after and "Aplicar".
+/// True when the button is clicked.
+fn suggestion_row(ui: &mut egui::Ui, t: &Translator, kind: &str, color: Color32, text: &str, before: &auto_coach::Forecast, after: &auto_coach::Forecast) -> bool {
+    let percent = |x: f64| (x * 100.0).round() as i64;
+    let mut a = brasfoot_i18n::Args::new();
+    a.set("win", percent(before.win));
+    a.set("win-after", percent(after.win));
+    a.set("loss", percent(before.loss));
+    a.set("loss-after", percent(after.loss));
+    let chances = t.text("coach-chances", Some(&a));
+    let mut clicked = false;
+    ui.horizontal(|ui| {
+        ui.set_height(28.0);
+        egui::Frame::new().fill(color.gamma_multiply(0.2)).corner_radius(8).inner_margin(egui::Margin::symmetric(7, 2)).show(ui, |ui| {
+            ui.label(egui::RichText::new(kind).font(theme::bold(11.0)).color(color));
+        });
+        ui.add_space(4.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            clicked = controls::compact_button(ui, &t.text("coach-apply", None), controls::Kind::Secondary, true).clicked();
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(chances).font(theme::regular(11.0)).color(theme::MUTED));
+            ui.add_space(8.0);
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add(egui::Label::new(egui::RichText::new(text).font(theme::bold(12.0)).color(theme::TEXT)).truncate());
+            });
+        });
+    });
+    ui.add_space(4.0);
+    clicked
+}
+
+/// Not in the original: a suggested change made as the player would drag it: the player
+/// coming on takes the leaving one's place, then moves to the place the coach picked.
+fn apply_change(s: &mut CareerScreen, state: &RoundState, w: &mut SubstitutionsWindow, side: usize, change: &Change) {
+    let grid = &w.grids[side];
+    let Some(from) = (1..=25).find(|&i| grid.places[i] == Some(change.leaving)) else { return };
+    let Some(to) = (FIRST_MATCH_BENCH..MATCH_PLACES).find(|&i| grid.places[i] == Some(change.coming)) else { return };
+    let (half, minute) = (state.round.half(), state.round.minute());
+    let slot = change.slot as usize;
+    if s.career.move_in_match(&mut w.grids[side], from, to, half, minute, w.half_time) && slot != from {
+        s.career.move_in_match(&mut w.grids[side], from, slot, half, minute, w.half_time);
+    }
+    w.selected = None;
 }
 
 /// `Taticas.texto(int[])`'s parts for a club: style, marking and where it attacks, each clamped

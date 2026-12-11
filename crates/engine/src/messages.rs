@@ -49,6 +49,10 @@ pub struct Composed {
     pub stage: Option<StageId>,
     pub competition: Option<CompetitionId>,
     pub money: Option<i64>,
+    /// Not in the original: the knockout round won, an index of the stage's rounds.
+    pub round: Option<i32>,
+    /// Not in the original: the final place in the league.
+    pub place: Option<i32>,
 }
 
 /// `new components.as(al, int, int, String, String)` of a message whose texts the original
@@ -56,15 +60,42 @@ pub struct Composed {
 /// the stage and the amount instead.
 pub fn send_composed(world: &mut World, coach: CoachId, sender: i32, id: i32, about: Composed) {
     let day = Some(world.today_millis());
-    let message = Message { sender, message_id: id, day, stage: about.stage, competition: about.competition, money: about.money, ..Default::default() };
+    let message = Message {
+        sender,
+        message_id: id,
+        day,
+        stage: about.stage,
+        competition: about.competition,
+        money: about.money,
+        round: about.round,
+        place: about.place,
+        ..Default::default()
+    };
     world.coach_mut(coach).messages.push(message);
 }
 
 /// `new components.as(al, 25, 76, "", cup)` of `al.q(at)`: the board's congratulations on a
 /// continental title, the cup of the club's confederation named in the text (" da
 /// Libertadores"); the port keeps the confederation.
-pub fn send_continental_title(world: &mut World, coach: CoachId, confederation: i32) {
+pub fn send_continental_title(world: &mut World, coach: CoachId, confederation: i32, competition: CompetitionId) {
     let day = Some(world.today_millis());
-    let message = Message { sender: 25, message_id: 76, day, confederation: (0..6).contains(&confederation).then_some(confederation), ..Default::default() };
+    let message = Message {
+        sender: 25,
+        message_id: 76,
+        day,
+        confederation: (0..6).contains(&confederation).then_some(confederation),
+        // not in the original: the cup won, which the screen names
+        competition: Some(competition),
+        ..Default::default()
+    };
+    world.coach_mut(coach).messages.push(message);
+}
+
+/// `new components.as(al, sender, id, "", "")` of `al.q(at)`: the board's and the fans'
+/// congratulations on a title. Not in the original: the message keeps the competition won, which
+/// the screen names.
+pub fn send_title(world: &mut World, coach: CoachId, sender: i32, id: i32, competition: CompetitionId) {
+    let day = Some(world.today_millis());
+    let message = Message { sender, message_id: id, day, competition: Some(competition), ..Default::default() };
     world.coach_mut(coach).messages.push(message);
 }

@@ -8,6 +8,8 @@ use brasfoot_model::mods::{SeasonTitle, TeamSlot};
 use brasfoot_model::saved::{CompetitionKind, TitleRecord};
 use brasfoot_model::world::World;
 
+use brasfoot_engine::position_awards::{self, Numbers, Role};
+
 use crate::economy::{is_national_team, league_weights};
 
 /// `MIN_JOGOS`: games for the Ballon d'Or and the others.
@@ -46,6 +48,14 @@ pub struct Candidate {
     pub assists: i32,
     pub rating: f64,
     pub points: f64,
+    /// Not in the original: the balls won back, the matches at the back without conceding and
+    /// the red cards, for the awards of the centre-backs, full-backs and midfielders.
+    pub tackles: i32,
+    pub clean_sheets: i32,
+    pub red_cards: i32,
+    /// Not in the original: the score of [`Season::best_in_role`] for his place, if one of
+    /// those awards is for it.
+    pub role_points: f64,
     pub league_weight: f64,
     /// The titles of his clubs that season. The original walks an identity set, so its order
     /// varies from run to run; here it is the order the clubs come up.
@@ -125,6 +135,17 @@ impl Season {
         self.top(|c| c.eligible() && c.age <= GOLDEN_BOY_AGE, None, n)
     }
 
+    /// Not in the original: the best centre-backs, full-backs or midfielders of the season, by
+    /// what their place does (`position_awards::score`) with their strength, their club's
+    /// reputation and half its titles.
+    pub fn best_in_role(&self, world: &World, role: Role, n: usize) -> Vec<&Candidate> {
+        self.top(
+            |c| c.eligible() && world.player(c.player).position == role.position(),
+            Some(&|a: &Candidate, b: &Candidate| b.role_points.total_cmp(&a.role_points)),
+            n,
+        )
+    }
+
     /// `selecao()`: a 4-3-3 by Ballon d'Or score. A missing full-back on one side is taken from
     /// the other side.
     pub fn team_of_the_year(&self, world: &World) -> Vec<(TeamSlot, &Candidate)> {
@@ -185,6 +206,10 @@ impl Season {
                 assists: 0,
                 rating: 0.0,
                 points: 0.0,
+                tackles: 0,
+                clean_sheets: 0,
+                red_cards: 0,
+                role_points: 0.0,
                 league_weight: 1.0,
                 titles: Vec::new(),
             };
@@ -199,6 +224,9 @@ impl Season {
                 c.games += s.games;
                 c.goals += s.goals;
                 c.assists += s.assists;
+                c.tackles += s.tackles;
+                c.clean_sheets += s.clean_sheets;
+                c.red_cards += s.red_cards;
                 rating_sum += s.rating_sum;
                 ratings += s.rated_games;
                 if s.games > 0 {
@@ -235,6 +263,11 @@ impl Season {
                 + c.assists as f64 * 0.3
                 + reputation as f64 * 3.0
                 + title_points;
+            if let Some(role) = Role::of(player.position) {
+                let numbers = Numbers { games: c.games, goals: c.goals, assists: c.assists, tackles: c.tackles, clean_sheets: c.clean_sheets, red_cards: c.red_cards, rating: c.rating };
+                // the titles count half: what he did weighs more than the side he played for
+                c.role_points = position_awards::score(role, &numbers) + player.strength as f64 * 0.3 + reputation as f64 * 3.0 + title_points * 0.5;
+            }
             out.push(c);
         }
         out.sort_by(|a, b| b.points.total_cmp(&a.points));

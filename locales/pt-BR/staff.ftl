@@ -25,6 +25,14 @@ staff-role-fitness-coach-level-3 = Suspensos para o próximo jogo e jogadores pe
 staff-role-fitness-coach-level-4 = Quem poupar antes dos jogos decisivos.
 staff-role-fitness-coach-level-5 = Alerta de sequência pesada no calendário.
 
+staff-role-doctor = Médico
+staff-role-doctor-level-0 = Sem médico: o elenco recupera 6% de energia por dia de descanso.
+staff-role-doctor-level-1 = 6% de energia por dia, mais 0,6% garantido e até 0,6% sorteado.
+staff-role-doctor-level-2 = 6% de energia por dia, mais 1,2% garantido e até 1,2% sorteado.
+staff-role-doctor-level-3 = 6% de energia por dia, mais 1,8% garantido e até 1,8% sorteado.
+staff-role-doctor-level-4 = 6% de energia por dia, mais 2,4% garantido e até 2,4% sorteado.
+staff-role-doctor-level-5 = 6% de energia por dia, mais 3% garantido e até 3% sorteado.
+
 staff-profile-0 = Acadêmico
 staff-profile-1 = Ex-jogador
 staff-profile-2 = Veio da base

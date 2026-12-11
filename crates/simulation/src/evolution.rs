@@ -83,6 +83,9 @@ impl Sim<'_> {
                 self.world.game.training_cycle += 1;
             }
         }
+        // not in the original: the week's training load ends (injuries of a heavy one) and the
+        // next is picked
+        self.end_training_week();
     }
 
     /// `F.fV()`
@@ -243,6 +246,11 @@ impl Sim<'_> {
             _ => {}
         }
         gain += bonus;
+        // Not in the original: the human club's training load of the week grows its players
+        // faster (heavy) or slower (light)
+        if gain > 0.0 {
+            gain *= brasfoot_engine::energy::load_growth(brasfoot_engine::energy::week_load(self.world, Some(club)));
+        }
         if gain < 0.0 {
             gain = 0.01;
         }

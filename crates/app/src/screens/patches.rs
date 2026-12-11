@@ -16,7 +16,8 @@ use crate::screens::menu;
 use crate::theme;
 use crate::screens::controls;
 
-const HELP: &str = "https://github.com/Brasfoot-Next/brasfoot-next/blob/main/docs/patches.md";
+// Not the project's: TotalFoot's copy of the guide
+const HELP: &str = "https://github.com/rmgladius/totalfoot/blob/main/docs/patches.md";
 /// Issues listed at most.
 const SHOWN_ISSUES: usize = 200;
 

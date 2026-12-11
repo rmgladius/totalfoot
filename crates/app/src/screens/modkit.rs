@@ -212,27 +212,94 @@ pub fn confirm(title: String, text: String) -> Question {
 /// `table` whose rows are picked by a click (`JTable` with a single selection); the selected row
 /// is lit. `height` bounds it; the rows scroll inside.
 pub fn select_table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String, f32)], rows: &[Vec<Cell>], selected: &mut Option<usize>, height: f32) {
+    select_table_sorting(ui, files, id, columns, rows, None, selected, height);
+}
+
+/// Not in the mod (its tables don't sort): what a cell is sorted by.
+#[derive(Clone, Debug)]
+pub enum SortKey {
+    Number(f64),
+    Text(String),
+}
+
+impl SortKey {
+    fn compare(&self, other: &SortKey) -> std::cmp::Ordering {
+        match (self, other) {
+            (SortKey::Number(a), SortKey::Number(b)) => a.total_cmp(b),
+            (SortKey::Text(a), SortKey::Text(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
+            (SortKey::Number(_), SortKey::Text(_)) => std::cmp::Ordering::Less,
+            (SortKey::Text(_), SortKey::Number(_)) => std::cmp::Ordering::Greater,
+        }
+    }
+}
+
+/// Not in the mod: [`select_table`] whose headers sort the rows, as the main screen's table: a
+/// click sorts by the column (texts from A, numbers from the biggest), another one turns the
+/// order round. `keys` has a value per cell; `selected` stays the row's index in `rows`.
+#[allow(clippy::too_many_arguments)]
+pub fn sorted_select_table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String, f32)], rows: &[Vec<Cell>], keys: &[Vec<SortKey>], sort: &mut Option<(usize, bool)>, selected: &mut Option<usize>, height: f32) {
+    select_table_sorting(ui, files, id, columns, rows, Some((keys, sort)), selected, height);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn select_table_sorting(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String, f32)], rows: &[Vec<Cell>], mut sorting: Option<(&[Vec<SortKey>], &mut Option<(usize, bool)>)>, selected: &mut Option<usize>, height: f32) {
     let width = ui.available_width();
     let total: f32 = columns.iter().map(|c| c.1).sum();
     let widths: Vec<f32> = columns.iter().map(|c| c.1 * width / total).collect();
     let (header, _) = ui.allocate_exact_size(vec2(width, 24.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
     let mut x = header.left();
-    for (title, w) in columns.iter().map(|c| &c.0).zip(&widths) {
+    for (j, (title, w)) in columns.iter().map(|c| &c.0).zip(&widths).enumerate() {
         let cell = egui::Rect::from_min_size(pos2(x, header.top()), vec2(*w, header.height()));
-        ui.painter().with_clip_rect(cell).text(pos2(cell.left() + 6.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(11.0), GOLD);
         x += w;
+        let mut arrow = None;
+        if let Some((keys, sort)) = sorting.as_mut() {
+            let response = ui.interact(cell, egui::Id::unique((id, "sort", j)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.hovered() {
+                ui.painter().rect_filled(cell.shrink(1.0), 4.0, theme::HOVER);
+            }
+            if response.clicked() {
+                let numbers = keys.first().and_then(|k| k.get(j)).is_some_and(|k| matches!(k, SortKey::Number(_)));
+                **sort = match **sort {
+                    Some((c, descending)) if c == j => Some((c, !descending)),
+                    _ => Some((j, numbers)),
+                };
+            }
+            arrow = sort.filter(|&(c, _)| c == j).map(|(_, descending)| descending);
+        }
+        let painter = ui.painter().with_clip_rect(cell);
+        let text = painter.text(pos2(cell.left() + 6.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(11.0), GOLD);
+        if let Some(descending) = arrow {
+            let c = pos2((text.right() + 8.0).min(cell.right() - 5.0), cell.center().y);
+            let (tip, base) = if descending { (3.0, -3.0) } else { (-3.0, 3.0) };
+            let points = vec![c + vec2(-3.0, base), c + vec2(3.0, base), c + vec2(0.0, tip)];
+            painter.add(egui::Shape::convex_polygon(points, GOLD, Stroke::NONE));
+        }
     }
     if selected.is_some_and(|i| i >= rows.len()) {
         *selected = None;
     }
+    // the rows' order: as given, or by the column picked (stable: equal rows keep their order)
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    if let Some((keys, sort)) = &sorting
+        && let Some((c, descending)) = **sort
+    {
+        order.sort_by(|&a, &b| {
+            let o = match (keys.get(a).and_then(|k| k.get(c)), keys.get(b).and_then(|k| k.get(c))) {
+                (Some(x), Some(y)) => x.compare(y),
+                _ => std::cmp::Ordering::Equal,
+            };
+            if descending { o.reverse() } else { o }
+        });
+    }
     ui.allocate_ui(vec2(width, (height - 24.0).max(40.0)), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
         egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show_rows(ui, 22.0, rows.len(), |ui, range| {
-            for i in range {
+            for k in range {
+                let i = order[k];
                 let row = &rows[i];
                 let (rect, response) = ui.allocate_exact_size(vec2(width, 22.0), egui::Sense::click());
-                let base = if i % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
+                let base = if k % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
                 let fill = if *selected == Some(i) {
                     theme::SELECTION
                 } else if response.hovered() {

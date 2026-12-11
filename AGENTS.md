@@ -1,10 +1,10 @@
 # AGENTS.md
 
-Guia para quem mexe no código do Brasfoot Next, gente ou agente de IA. Leia inteiro antes da primeira mudança.
+Guia para quem mexe no código do TotalFoot (que vem do Brasfoot Next), gente ou agente de IA. Leia inteiro antes da primeira mudança.
 
 ## O projeto
 
-O Brasfoot Next é uma reescrita em Rust do Brasfoot 22-23 com os mods da comunidade, com visual moderno, rodando no desktop (Linux, Windows, macOS) e no navegador (WebAssembly). É jogado por gente de verdade, que baixa as releases e joga no site: um bug que corrompe um save ou trava o jogo é o pior tipo de bug que existe aqui.
+O TotalFoot é um jogo de técnico em Rust que nasceu do Brasfoot Next (reescrita do Brasfoot 22-23 com os mods da comunidade), com visual moderno, rodando no desktop (Linux, Windows, macOS). É jogado por gente de verdade, que baixa as releases: um bug que corrompe um save ou trava o jogo é o pior tipo de bug que existe aqui.
 
 ### O original é a base, não uma jaula
 
@@ -67,7 +67,7 @@ Os testes diferenciais (`crates/*/tests/differential.rs`, `new_game.rs`, `kryo_d
 
 - **Código em inglês**: identificadores, módulos, arquivos, comentários, mensagens de log, nomes de teste.
 - **Texto do jogador em português, sempre no catálogo.** Toda string que aparece na tela (rótulo, botão, coluna, mensagem, notícia, narração, aviso) é uma chave em `locales/pt-BR/*.ftl`, buscada com `brasfoot_i18n::Translator`. Nunca um literal em português no código.
-  - Chaves em inglês kebab-case com prefixo da área: `squad-column-strength`, `news-transfer-signed`, `notice-discord-title`.
+  - Chaves em inglês kebab-case com prefixo da área: `squad-column-strength`, `news-transfer-signed`, `notice-contracts-action`.
   - Para texto vindo do original, o valor é o texto exato do jogo ou do mod.
   - Use argumentos e plurais do Fluent em vez de concatenar strings.
   - Um arquivo `.ftl` novo precisa entrar na lista `CATALOGS` em `crates/i18n/src/lib.rs`.
@@ -112,19 +112,19 @@ Os testes diferenciais (`crates/*/tests/differential.rs`, `new_game.rs`, `kryo_d
 
 ## Git e releases
 
-- `main` é a branch de desenvolvimento. O site (GitHub Pages) só muda num release: o workflow `pages.yml` roda depois que o `release.yml` de uma tag termina com sucesso e publica o commit da tag. Push na `main` não muda o que o jogador vê, a não ser o `notices.json` (o feed de avisos é lido direto da `main`).
+- `main` é a branch de desenvolvimento. O jogador só recebe algo num release (tag `v*`). Push na `main` não muda o que o jogador vê, a não ser o `notices.json` (o feed de avisos é lido direto da `main`).
 - Mensagens de commit curtas e diretas. Não adicione linhas `Co-Authored-By` nem "Generated with" de ferramentas de IA.
 - Nunca commite saves de jogadores, segredos ou arquivos de `dados/`.
 
 ### Como lançar uma versão
 
-1. Suba `version` em `crates/app/Cargo.toml` e rode `cargo build -p brasfoot-next` (atualiza o `Cargo.lock`).
-2. Faça o commit do release. **A mensagem desse commit vira a nota da versão**: aparece no GitHub, na janela "Atualizações e versões" do jogo e no anúncio do Discord. Por isso ela é **em português**, escrita para o jogador:
+1. Suba `version` em `crates/app/Cargo.toml`, acrescente a versão em `PATCH_NOTES` (`crates/app/src/screens/preferences.rs`) com o texto `patch-notes-X-Y-Z` em `locales/pt-BR/extras.ftl` (a aba "Notas de versão" das Preferências), e rode `cargo build -p brasfoot-next` (atualiza o `Cargo.lock`).
+2. Faça o commit do release. **A mensagem desse commit vira a nota da versão**: aparece no GitHub e na janela "Atualizações e versões" do jogo. Por isso ela é **em português**, escrita para o jogador:
    - título: `vX.Y.Z: resumo do que mudou`;
    - itens curtos dizendo o que o jogador vai notar (o que mudou, onde fica, o que foi corrigido), sem jargão de código e sem nomes de classes do Java.
 3. `git push origin main`.
-4. `git tag vX.Y.Z && git push origin vX.Y.Z`. O `release.yml` compila tudo e publica a Release (a tag tem que bater com a versão do `Cargo.toml`); quando ele termina, o `pages.yml` publica a mesma versão no site.
-5. Acompanhe com `gh run list` até os dois workflows terminarem (o do site começa só depois do release).
+4. `git tag vX.Y.Z && git push origin vX.Y.Z`. O `release.yml` compila tudo e publica a Release (a tag tem que bater com a versão do `Cargo.toml`), com os pacotes `totalfoot-<versão>-<plataforma>` que o atualizador do jogo procura.
+5. Acompanhe com `gh run list` até o workflow terminar.
 
 Exemplo de nota:
 

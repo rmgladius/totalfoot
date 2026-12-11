@@ -19,8 +19,11 @@ use crate::screens::controls;
 pub struct CoachesState {
     /// `ue`: an index of the league countries; `None` is "Internacional".
     country: Option<usize>,
-    /// `KK`: 0 points, 1 reputation.
+    /// `KK`: 0 points, 1 reputation; not in the original, 2 the prestige that brings the national
+    /// teams' offers (`coach_rank`).
     mode: usize,
+    /// Every coach's place and prestige, worked out once when the window opens.
+    prestige: Vec<(CoachId, f64)>,
     /// `Es`
     selected: Option<CoachId>,
     /// Scroll to the selected row on the next frame.
@@ -34,7 +37,7 @@ impl CoachesState {
             let code = coach_country(world, c);
             world.game.league_countries.iter().position(|&k| world.country(k).country == code)
         });
-        CoachesState { country, mode: 0, selected: own, scroll_to_selected: true }
+        CoachesState { country, mode: 0, prestige: brasfoot_simulation::coach_rank::ranking(world), selected: own, scroll_to_selected: true }
     }
 }
 
@@ -54,8 +57,15 @@ fn listed(world: &World, state: &CoachesState) -> Vec<CoachId> {
     let mut list: Vec<CoachId> = world.game.coaches.iter().copied().filter(|&c| code.is_none_or(|code| coach_country(world, c) == code)).collect();
     if state.mode == 1 {
         list.sort_by(|&a, &b| world.coach(b).reputation.cmp(&world.coach(a).reputation));
+    } else if state.mode == 2 {
+        list.sort_by_key(|&c| state.prestige.iter().position(|&(x, _)| x == c).unwrap_or(usize::MAX));
     }
     list
+}
+
+/// A coach's place in the world by prestige and his points.
+fn prestige_of(state: &CoachesState, c: CoachId) -> Option<(usize, f64)> {
+    state.prestige.iter().position(|&(x, _)| x == c).map(|i| (i + 1, state.prestige[i].1))
 }
 
 fn reputation_name(t: &Translator, reputation: i32) -> String {
@@ -86,7 +96,7 @@ pub fn window(s: &mut CareerScreen, state: &mut Option<CoachesState>, ctx: &egui
                 }
             });
             ui.add_space(12.0);
-            let modes = [t.text("coach-ranking-mode-points", None), t.text("coach-ranking-mode-reputation", None)];
+            let modes = [t.text("coach-ranking-mode-points", None), t.text("coach-ranking-mode-reputation", None), t.text("coach-ranking-mode-prestige", None)];
             if let Some(m) = controls::segmented(ui, &modes, state.mode) {
                 state.mode = m;
                 changed = true;
@@ -111,7 +121,7 @@ pub fn window(s: &mut CareerScreen, state: &mut Option<CoachesState>, ctx: &egui
             ui.vertical(|ui| {
                 ui.set_width(ui.available_width());
                 if let Some(c) = state.selected
-                    && details(world, c, ui, t, files)
+                    && details(world, c, prestige_of(state, c), ui, t, files)
                 {
                     gallery = Some(c);
                 }
@@ -125,7 +135,16 @@ pub fn window(s: &mut CareerScreen, state: &mut Option<CoachesState>, ctx: &egui
 
 fn ranking(world: &World, state: &mut CoachesState, list: &[CoachId], ui: &mut egui::Ui, t: &Translator) {
     let by_reputation = state.mode == 1;
-    let columns: Vec<(String, f32, bool)> = if by_reputation {
+    let by_prestige = state.mode == 2;
+    let columns: Vec<(String, f32, bool)> = if by_prestige {
+        vec![
+            (String::new(), 40.0, false),
+            (t.text("coach-ranking-column-coach", None), 160.0, true),
+            (t.text("coach-ranking-column-current-team", None), 150.0, true),
+            (t.text("coach-ranking-column-prestige", None), 60.0, false),
+            (t.text("coach-ranking-column-world", None), 50.0, false),
+        ]
+    } else if by_reputation {
         vec![
             (String::new(), 40.0, false),
             (t.text("coach-ranking-column-coach", None), 160.0, true),
@@ -167,7 +186,11 @@ fn ranking(world: &World, state: &mut CoachesState, list: &[CoachId], ui: &mut e
             p.rect_filled(rect, 4.0, fill);
             let club = coach.club_id.map(|k| world.club(k).name.clone()).unwrap_or_default();
             let mut cells = vec![(i + 1).to_string(), coach.name.clone(), club];
-            if by_reputation {
+            if by_prestige {
+                let (place, points) = prestige_of(state, c).unwrap_or((0, 0.0));
+                cells.push(format!("{points:.0}"));
+                cells.push(format!("{place}º"));
+            } else if by_reputation {
                 cells.push(reputation_name(t, coach.reputation));
             } else {
                 cells.push(coach.points.to_string());
@@ -209,7 +232,7 @@ fn header(ui: &mut egui::Ui, columns: &[(String, f32, bool)], total: f32) {
 
 /// `gX.rV()`: the coach, the reputation, the totals and the seasons. True when the trophies
 /// button (`Ie`) was clicked.
-fn details(world: &World, c: CoachId, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> bool {
+fn details(world: &World, c: CoachId, prestige: Option<(usize, f64)>, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> bool {
     let coach = world.coach(c);
     let mut gallery = false;
     menu::panel().fill(theme::CARD).show(ui, |ui| {
@@ -238,6 +261,24 @@ fn details(world: &World, c: CoachId, ui: &mut egui::Ui, t: &Translator, files: 
             ])),
         );
         ui.label(egui::RichText::new(summary).font(theme::regular(13.0)));
+        // not in the original: the prestige, and for a human coach how far the national teams'
+        // offers are
+        if let Some((place, points)) = prestige {
+            ui.add_space(6.0);
+            let line = t.text("coach-ranking-detail-prestige", Some(&args([("points", format!("{points:.0}")), ("place", place.to_string())])));
+            ui.label(egui::RichText::new(line).font(theme::bold(13.0)).color(theme::STAR));
+            if coach.human {
+                let min = brasfoot_simulation::coach_rank::OFFER_MIN;
+                let (text, color) = if points >= min {
+                    (t.text("coach-ranking-offers-open", None), theme::GOOD)
+                } else {
+                    (t.text("coach-ranking-offers-missing", Some(&args([("missing", format!("{:.0}", (min - points).ceil())), ("min", format!("{min:.0}"))]))), theme::MUTED)
+                };
+                ui.label(egui::RichText::new(text).font(theme::regular(12.5)).color(color));
+            }
+            ui.add_space(2.0);
+            ui.label(egui::RichText::new(t.text("coach-ranking-prestige-how", None)).font(theme::regular(11.5)).color(theme::MUTED));
+        }
     });
     ui.add_space(10.0);
     let columns: Vec<(String, f32, bool)> = vec![

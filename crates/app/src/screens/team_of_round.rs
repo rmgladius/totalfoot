@@ -116,7 +116,10 @@ pub fn window(s: &mut CareerScreen, state: &mut TeamOfRoundState, ctx: &egui::Co
         };
         // zM(): the year's best player
         let best: Option<PlayerId> = if state.year { state.period.and_then(|i| comp.players_zx.get(i).copied()) } else { None };
-        let height = (ui.available_height() - 8.0).clamp(300.0, 600.0);
+        // not in the original: the season's best centre-back, full-back and midfielder
+        let bests = if state.year { world.mods.league_bests.iter().find(|b| b.league == league && b.season == eleven.season) } else { None };
+        let room = if bests.is_some() { 30.0 } else { 0.0 };
+        let height = (ui.available_height() - 8.0 - room).clamp(300.0, 600.0);
         let size = vec2(height * 2.0 / 3.0, height);
         ui.vertical_centered(|ui| {
             let (rect, _) = ui.allocate_exact_size(size, egui::Sense::hover());
@@ -140,6 +143,12 @@ pub fn window(s: &mut CareerScreen, state: &mut TeamOfRoundState, ctx: &egui::Co
             if let Some(p) = best {
                 ui.add_space(6.0);
                 ui.label(egui::RichText::new(t.text("team-of-the-round-best-player", Some(&args([("player", world.player(p).name.clone())])))).font(theme::bold(13.0)).color(Color32::from_rgb(0xf5, 0xc5, 0x42)));
+            }
+            if let Some(b) = bests {
+                let name = |i: usize| b.players[i].map(|p| world.player(p).name.clone()).unwrap_or_else(|| "--".to_owned());
+                let a = args([("centre_back", name(0)), ("full_back", name(1)), ("midfielder", name(2))]);
+                ui.add_space(2.0);
+                ui.add(egui::Label::new(egui::RichText::new(t.text("team-of-the-round-role-bests", Some(&a))).font(theme::regular(12.0)).color(theme::SILVER)).wrap());
             }
         });
     });

@@ -52,6 +52,11 @@ const SCOUT_ERROR: [f64; 6] = [9.0, 7.0, 5.5, 4.0, 2.5, 1.5];
 const DEVELOPER_COUNTRIES: [&str; 12] = ["POR", "HOL", "BRA", "ARG", "URU", "BEL", "CRO", "SER", "COL", "DIN", "NIG", "SEN"];
 const BUYER_COUNTRIES: [&str; 5] = ["ARS", "EMI", "CAT", "CHN", "ING"];
 
+/// Not in the mod: the whole days an AI offer made on `day` still waits for an answer.
+pub fn offer_days_left(day: i64, today: i64) -> i64 {
+    (OFFER_DAYS - (today - day) / DAY).max(0)
+}
+
 /// The club's academy entry.
 pub fn club_youth(world: &World, club: ClubId) -> Option<&ClubYouth> {
     world.mods.youth_plan.club(world.club(club).id)
@@ -216,6 +221,17 @@ pub fn projections(world: &World, viewer: ClubId, players: &[PlayerId]) -> HashM
     let kids = Kids::of(world, players.iter().copied());
     let v = Viewer::new(world, viewer);
     players.iter().filter_map(|&p| v.projected(world, p, kids.get(p)).map(|r| (p, r))).collect()
+}
+
+/// Not in the mod: a club's liking for a kid in a season, 0 to 1, from their ids and the year
+/// (a hash, so the game's random numbers are not touched).
+fn liking(club: ClubId, p: PlayerId, year: i32) -> f64 {
+    let mut x = (club.index() as u64) << 40 ^ (p.index() as u64) << 8 ^ year as u64;
+    x = x.wrapping_add(0x9E37_79B9_7F4A_7C15);
+    x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+    x ^= x >> 31;
+    (x >> 11) as f64 / (1u64 << 53) as f64
 }
 
 /// Whether a head scout of this level at this club reaches the other club: its state (1), its
@@ -952,17 +968,75 @@ impl Mod<'_> {
         if !accept {
             return false;
         }
-        let Some(club) = my_club(self.world) else { return false };
         let Some(buyer) = self.world.club_by_game_id(offer.buyer) else { return false };
-        if self.world.player(offer.player).club != Some(club) || !self.world.club(club).youth_squad.contains(&offer.player) {
+        self.sell_junior(offer.player, buyer, offer.fee)
+    }
+
+    /// Not in the mod: the clubs that would buy one of the human's juniors now, with their
+    /// price, the best first (the "Mercado da Base"). Each judges him as it judges the kids it
+    /// buys on its own (its head scout's reading and reach, the same price), asking a little less
+    /// of him: 60 + 3 per reputation point of what his scout sees, against 70 + 3 when it comes
+    /// on its own. Without a head scout who reaches the kid's club, a club does not bid. The
+    /// price then goes 5% up or down per reputation point from 3; up 25% when the kid would be
+    /// the best of his position there at his ceiling, 15% among the three best, 5% among the six;
+    /// and each club's own liking for him, up to 12% either way, the same all season (no number
+    /// is drawn: looking changes nothing).
+    pub fn youth_bids(&mut self, p: PlayerId) -> Vec<(ClubId, i64)> {
+        let Some(seller) = self.world.player(p).club else { return Vec::new() };
+        let kids = Kids::of(self.world, [p]);
+        let mut bids = Vec::new();
+        for buyer in crate::economy::ai_clubs(self.world) {
+            let c = self.world.club(buyer);
+            if buyer == seller || is_national_team(self.world, buyer) || c.youth_squad.len() >= MAX_YOUTH {
+                continue;
+            }
+            let scout = level(self.world, buyer, YouthRole::HeadScout);
+            if scout < 1 || !in_reach(self.world, buyer, scout, seller) {
+                continue;
+            }
+            let demand = 60 + 3 * c.reputation;
+            let reputation = c.reputation;
+            let viewer = Viewer::new(self.world, buyer);
+            let Some(seen) = viewer.ceiling(self.world, p, kids.get(p)) else { continue };
+            if seen < demand {
+                continue;
+            }
+            let position = self.world.player(p).position;
+            let need = match viewer.projected(self.world, p, kids.get(p)) {
+                Some(r) if r >= viewer.cut(position, 1) => 1.25,
+                Some(r) if r >= viewer.cut(position, 3) => 1.15,
+                Some(r) if r >= viewer.cut(position, 6) => 1.05,
+                _ => 1.0,
+            };
+            let value = self.world.player(p).market_value.max(20_000) as f64;
+            let size = 1.0 + 0.05 * (reputation - 3) as f64;
+            let liking = 0.88 + 0.24 * liking(buyer, p, crate::economy::year(self.world));
+            let fee = java_round(value * (1.0 + (seen - 65).max(0) as f64 / 8.0) * size * need * liking);
+            if self.fortune(buyer) < 2 * fee {
+                continue;
+            }
+            bids.push((buyer, fee));
+        }
+        bids.sort_by(|a, b| b.1.cmp(&a.1).then(self.world.club(b.0).reputation.cmp(&self.world.club(a.0).reputation)));
+        bids.truncate(8);
+        bids
+    }
+
+    /// One of the human's juniors sold to an AI club for the fee: the money, the academy's
+    /// figures and the log, as when he accepts an offer. Any offer for him goes away. False
+    /// when he is no longer the human's junior.
+    pub fn sell_junior(&mut self, p: PlayerId, buyer: ClubId, fee: i64) -> bool {
+        let Some(club) = my_club(self.world) else { return false };
+        if self.world.player(p).club != Some(club) || !self.world.club(club).youth_squad.contains(&p) {
             return false;
         }
+        self.world.mods.youth_plan.offers.retain(|o| o.player != p);
         let buyer_name = self.world.club(buyer).name.clone();
-        Sim { world: self.world, runtime: self.runtime, hooks: &mut NoSystems::default(), human: None }.transfer_youth(offer.player, buyer, offer.fee.min(i32::MAX as i64) as i32);
-        self.spend(buyer, offer.fee);
-        self.youth_entry(club).sales += offer.fee;
-        self.youth_entry(buyer).purchases += offer.fee;
-        self.log_plan(YouthPlanAction::Sold, offer.player, buyer_name, offer.fee);
+        Sim { world: self.world, runtime: self.runtime, hooks: &mut NoSystems::default(), human: None }.transfer_youth(p, buyer, fee.min(i32::MAX as i64) as i32);
+        self.spend(buyer, fee);
+        self.youth_entry(club).sales += fee;
+        self.youth_entry(buyer).purchases += fee;
+        self.log_plan(YouthPlanAction::Sold, p, buyer_name, fee);
         self.track_academy();
         true
     }

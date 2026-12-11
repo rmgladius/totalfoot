@@ -187,6 +187,9 @@ pub fn convert_player(ctx: &Context, node: NodeId) -> Player {
         career_games: ctx.int(node, "fi"),
         country: ctx.int(node, "pais"),
         status: ctx.int(node, "status"),
+        silver_star: Default::default(),
+        star_since: Default::default(),
+        club_match_energy: Default::default(),
     }
 }
 
@@ -216,6 +219,8 @@ pub fn convert_season_stats(ctx: &Context, node: NodeId) -> SeasonStats {
         assists: ctx.int(node, "cc"),
         injuries: ctx.int(node, "cd"),
         rated_games: ctx.int(node, "ce"),
+        tackles: Default::default(),
+        clean_sheets: Default::default(),
     }
 }
 
@@ -413,6 +418,9 @@ pub fn convert_message(ctx: &Context, node: NodeId) -> Message {
         competition: Default::default(),
         money: Default::default(),
         confederation: Default::default(),
+        round: Default::default(),
+        place: Default::default(),
+        game: Default::default(),
     }
 }
 

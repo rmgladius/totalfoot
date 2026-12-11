@@ -52,17 +52,71 @@ const COMPETITIONS: [&str; 21] = [
     "preferences-comp-friendly",
 ];
 
+/// Not in the original: the notes of each version of TotalFoot, newest first (version, date, the
+/// catalog key of its text). A version adds its line here and its text in extras.ftl.
+const PATCH_NOTES: [(&str, &str, &str); 1] = [("1.0.0", "11/12/2026", "patch-notes-1-0-0")];
+
 pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     motion::dialog(ctx, "preferences", open, egui::vec2(1000.0, 680.0), frame, |ui, open| {
         if widgets::dialog_title(ui, files, Some(glyphs::OPTIONS), &t.text("preferences-title", None)) {
             *open = false;
         }
+        // not in the original: the options and the version notes, as tabs
+        let id = ui.make_persistent_id("preferences-tab");
+        let mut tab = ui.data(|d| d.get_temp::<usize>(id)).unwrap_or(0);
+        let tabs = [t.text("preferences-tab-options", None), t.text("preferences-tab-notes", None)];
+        if let Some(i) = controls::segmented(ui, &tabs, tab) {
+            tab = i;
+            ui.data_mut(|d| d.insert_temp(id, tab));
+        }
+        ui.add_space(10.0);
+        if tab == 1 {
+            patch_notes(ui, t);
+            return;
+        }
         let world = &mut s.career.world;
         ui.columns(2, |cols| {
             game_options(&mut cols[0], t, world);
             shown_options(&mut cols[1], t, files, world);
         });
+    });
+}
+
+/// The notes of every version this build knows, the installed one marked.
+fn patch_notes(ui: &mut egui::Ui, t: &Translator) {
+    let installed = env!("CARGO_PKG_VERSION");
+    egui::ScrollArea::vertical().id_salt("patch-notes").auto_shrink([false, false]).show(ui, |ui| {
+        for (version, date, key) in PATCH_NOTES {
+            menu::panel().show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(t.text("patch-notes-version", Some(&brasfoot_i18n::args([("version", version.to_owned())])))).font(theme::bold(17.0)).color(theme::TEXT));
+                    ui.label(egui::RichText::new(date).font(theme::regular(12.5)).color(theme::MUTED));
+                    if version == installed {
+                        egui::Frame::new().fill(theme::GOOD.gamma_multiply(0.18)).corner_radius(10).inner_margin(egui::Margin::symmetric(8, 2)).show(ui, |ui| {
+                            ui.label(egui::RichText::new(t.text("patch-notes-installed", None)).font(theme::bold(11.5)).color(theme::GOOD));
+                        });
+                    }
+                });
+                ui.add_space(8.0);
+                for line in t.text(key, None).lines() {
+                    let line = line.trim();
+                    if line.is_empty() {
+                        ui.add_space(6.0);
+                    } else if let Some(item) = line.strip_prefix("• ") {
+                        ui.horizontal_top(|ui| {
+                            ui.label(egui::RichText::new("•").font(theme::bold(13.0)).color(theme::STAR));
+                            ui.label(egui::RichText::new(item).font(theme::regular(13.0)).color(theme::TEXT));
+                        });
+                    } else {
+                        ui.label(egui::RichText::new(line).font(theme::bold(13.5)).color(theme::TEXT));
+                    }
+                }
+            });
+            ui.add_space(10.0);
+        }
+        ui.label(egui::RichText::new(t.text("patch-notes-more", None)).font(theme::regular(12.0)).color(theme::MUTED));
     });
 }
 
@@ -126,6 +180,10 @@ fn game_options(ui: &mut egui::Ui, t: &Translator, world: &mut World) {
         toggle(ui, &t.text("preferences-check-auto-renew", None), &mut g.auto_renew_contracts);
         toggle(ui, &t.text("preferences-check-sounds", None), &mut g.use_sounds);
         toggle(ui, &t.text("preferences-check-bold-home", None), &mut g.bold_home);
+        // not in the original: whether a tired player plays below his value
+        let mut energy = !world.mods.energy_ignored;
+        toggle(ui, &t.text("preferences-check-energy", None), &mut energy);
+        world.mods.energy_ignored = !energy;
     });
 }
 

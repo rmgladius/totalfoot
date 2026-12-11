@@ -1,7 +1,9 @@
-# Builds the game for every platform and publishes a GitHub Release when a version tag is pushed:
+# Builds TotalFoot for every platform and publishes a GitHub Release when a version tag is pushed:
 #
-#   1. set `version` in crates/app/Cargo.toml (say 0.2.0) and commit
-#   2. git tag v0.2.0 && git push origin v0.2.0
+#   1. set `version` in crates/app/Cargo.toml (say 1.0.1) and commit
+#   2. git tag v1.0.1 && git push origin v1.0.1
+#
+# The game's updater looks for the packages `totalfoot-<version>-<platform>` (src/updater.rs).
 #
 # Run by hand (Actions > Release > Run workflow) it builds everything without publishing: the
 # packages stay as the run's artifacts.
@@ -63,15 +65,15 @@ jobs:
           key: ${{ matrix.target }}
 
       - name: Build
-        run: cargo build --release --locked -p brasfoot-next --bin brasfoot-next --target ${{ matrix.target }}
+        run: cargo build --release --locked -p brasfoot-next --bin totalfoot --target ${{ matrix.target }}
 
       - name: Package
         shell: bash
         run: |
-          name="brasfoot-next-${{ needs.version.outputs.version }}-${{ matrix.name }}"
+          name="totalfoot-${{ needs.version.outputs.version }}-${{ matrix.name }}"
           mkdir "$name"
-          exe=brasfoot-next
-          if [ "${{ runner.os }}" = "Windows" ]; then exe=brasfoot-next.exe; fi
+          exe=totalfoot
+          if [ "${{ runner.os }}" = "Windows" ]; then exe=totalfoot.exe; fi
           cp "target/${{ matrix.target }}/release/$exe" README.md LICENSE "$name/"
           if [ "${{ runner.os }}" = "Windows" ]; then
             7z a "$name.zip" "$name" > /dev/null
@@ -86,44 +88,9 @@ jobs:
           name: ${{ matrix.name }}
           path: ${{ env.PACKAGE }}
 
-  web:
-    needs: version
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: trunk
-
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: wasm32
-
-      - name: Build
-        # relative addresses: the folder can be served from anywhere
-        run: trunk build --release --public-url ./
-
-      - name: Package
-        run: |
-          name="brasfoot-next-${{ needs.version.outputs.version }}-web"
-          rm -f dist/.trunk-lock
-          mv dist "$name"
-          zip -qr "$name.zip" "$name"
-          echo "PACKAGE=$name.zip" >> "$GITHUB_ENV"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: web
-          path: ${{ env.PACKAGE }}
-
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [version, desktop, web]
+    needs: [version, desktop]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -140,46 +107,7 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          name: Brasfoot Next ${{ github.ref_name }}
+          name: TotalFoot ${{ github.ref_name }}
           files: packages/*
           body_path: notes.md
           generate_release_notes: true
-
-  # Announces the release in the Discord server's announcements channel, mentioning the role
-  # members pick to be told about new versions. The webhook URL is the DISCORD_ANNOUNCE_WEBHOOK
-  # secret; without it the job does nothing. It runs here, not on a `release` event, because a
-  # release published with the Actions token does not start other workflows.
-  announce:
-    if: startsWith(github.ref, 'refs/tags/v')
-    needs: release
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Post to Discord
-        env:
-          WEBHOOK: ${{ secrets.DISCORD_ANNOUNCE_WEBHOOK }}
-          UPDATES_ROLE: "1579019356128419912"
-          TAG: ${{ github.ref_name }}
-          REPOSITORY: ${{ github.repository }}
-        run: |
-          if [ -z "$WEBHOOK" ]; then echo "DISCORD_ANNOUNCE_WEBHOOK is not set, nothing to announce"; exit 0; fi
-          notes=$(git log -1 --format=%B "$GITHUB_SHA" | head -c 3500)
-          jq -n --arg role "$UPDATES_ROLE" --arg tag "$TAG" --arg notes "$notes" \
-            --arg url "https://github.com/$REPOSITORY/releases/tag/$TAG" \
-            --arg web "https://brasfoot-next.github.io/brasfoot-next/" '{
-              content: "<@&\($role)> Saiu o Brasfoot Next \($tag)!",
-              allowed_mentions: {roles: [$role]},
-              embeds: [{
-                title: "Brasfoot Next \($tag)",
-                url: $url,
-                description: $notes,
-                color: 756292,
-                fields: [
-                  {name: "Download", value: "[Linux, Windows e macOS](\($url))", inline: true},
-                  {name: "Navegador", value: "[Jogar agora](\($web))", inline: true}
-                ],
-                footer: {text: "No desktop o jogo se atualiza sozinho ao abrir."}
-              }]
-            }' > payload.json
-          curl -fsS -H "Content-Type: application/json" -d @payload.json "$WEBHOOK"

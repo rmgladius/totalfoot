@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::ids::{ClubId, CoachId, CompetitionId, PlayerId};
 use crate::labels::CompetitionLabel;
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -102,6 +103,210 @@ pub struct ModState {
     /// the AI clubs' youth profiles.
     #[serde(default)]
     pub youth_plan: YouthPlanState,
+    /// Not in the original: the automatic coach of this copy of the game picks the human club's
+    /// formation, line-up, bench and tactic for each match and adjusts the tactic during it.
+    #[serde(default)]
+    pub auto_coach: bool,
+    /// Not in the original: on, energy changes no duel, as in the original; off (the default),
+    /// a tired player plays below his value (`value::fitness_factor`).
+    #[serde(default)]
+    pub energy_ignored: bool,
+    /// Not in the original: the bonus ("bicho") the human club promised its players for
+    /// winning, for every match until changed. They play a little above themselves; the club
+    /// pays only a win.
+    #[serde(default)]
+    pub incentive: Option<Incentive>,
+    /// Not in the original, where the offer screen opens inside the day: the national teams
+    /// that offered the human coach their job, until the main screen's window answers.
+    #[serde(default)]
+    pub national_offer: Option<NationalOffer>,
+    /// Not in the original: the players national teams called up over the call-up's limit for
+    /// one of their squad injured, until he is back.
+    #[serde(default)]
+    pub national_covers: Vec<NationalCover>,
+    /// Not in the original: the best centre-back, full-back and midfielder of each first
+    /// division's season, each given a silver star.
+    #[serde(default)]
+    pub league_bests: Vec<LeagueBest>,
+    /// Not in the original: the job of a human coach at his national team, with its own
+    /// confidence of the federation and the fans.
+    #[serde(default)]
+    pub national_jobs: Vec<NationalJob>,
+    /// Not in the original: the World Cups each player won, one entry by title.
+    #[serde(default)]
+    pub world_cup_wins: Vec<WorldCupWin>,
+    /// Not in the original: the career lets the automatic coach be used (a rule of the new game).
+    /// While it is, the human club's competition prizes come with a share less, by the share of
+    /// the club's matches of the competition he coached (`auto_coach_games`).
+    #[serde(default = "yes")]
+    pub auto_coach_allowed: bool,
+    /// Not in the original: the human club's matches of each competition in a season, and how
+    /// many of them the automatic coach coached.
+    #[serde(default)]
+    pub auto_coach_games: Vec<AutoCoachGames>,
+    /// Not in the original: the training load the human picks for his club.
+    #[serde(default)]
+    pub training_load: TrainingLoad,
+    /// Not in the original: the load in force this week, the one picked or, with the assistant
+    /// deciding, his pick of the week (set each Sunday).
+    #[serde(default)]
+    pub training_week_load: TrainingLoad,
+    /// Not in the original: the bonus of the human club's last match and whether it was
+    /// promised under a cap; the next match takes a lower one, unless that one was the capped.
+    #[serde(default)]
+    pub incentive_last: Option<IncentiveLast>,
+    /// Not in the original: the national teams' offers came to the human coach only from his
+    /// coach ranking points (`coach_rank`); `coach_points` keeps the points of each coach at the
+    /// last ranking, for the screens.
+    #[serde(default)]
+    pub coach_points: Vec<CoachPoints>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// Not in the original: a competition's matches of the human club in a season, and how many the
+/// automatic coach coached.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct AutoCoachGames {
+    pub competition: CompetitionId,
+    pub season: i32,
+    pub games: i32,
+    pub automatic: i32,
+}
+
+/// Not in the original: the weekly training load of a club. Light trains less and rests more;
+/// heavy trains more, rests less and may injure the tired.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TrainingLoad {
+    Light,
+    #[default]
+    Moderate,
+    Heavy,
+}
+
+/// Not in the original: the bonus of the human club's last match.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct IncentiveLast {
+    pub club: ClubId,
+    /// 0 to 3.
+    pub level: usize,
+    /// Promised while capped by the one before: the next match is free again.
+    pub capped: bool,
+}
+
+/// Not in the original: a coach's points in the coach ranking.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CoachPoints {
+    pub coach: CoachId,
+    pub points: f64,
+    /// 1 for the first.
+    pub rank: usize,
+}
+
+/// Not in the original: a human coach's job at a national team. The federation and the fans
+/// judge each match and each tournament against what the team is worth; below
+/// [`NationalJob::SACKED_BELOW`] the federation sacks him.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NationalJob {
+    pub coach: CoachId,
+    pub team: ClubId,
+    /// The federation's confidence, 0 to 100.
+    pub board: i32,
+    /// The fans', 0 to 100.
+    pub fans: i32,
+    /// The tournaments the team plays or played since he took it, with their targets.
+    #[serde(default)]
+    pub tournaments: Vec<NationalTournament>,
+    /// He was warned that his job is at risk, until the confidence is back up.
+    #[serde(default)]
+    pub warned: bool,
+}
+
+impl NationalJob {
+    pub const START: i32 = 60;
+    pub const SACKED_BELOW: i32 = 10;
+
+    pub fn new(coach: CoachId, team: ClubId) -> Self {
+        NationalJob { coach, team, board: Self::START, fans: Self::START, tournaments: Vec::new(), warned: false }
+    }
+}
+
+/// Not in the original: a tournament of a human coach's national team in a season. Its squad
+/// is confirmed before the first match; the target comes from the team's strength among the
+/// others.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NationalTournament {
+    pub competition: CompetitionId,
+    pub season: i32,
+    /// The coach confirmed the squad for it.
+    #[serde(default)]
+    pub confirmed: bool,
+    /// The target, set at the first match: in a knockout, the round to reach by the teams left
+    /// in it (8 for the quarter-finals, 1 for the title; 0 none); in a league, the place.
+    #[serde(default)]
+    pub target: i32,
+    /// The target is a place in a table rather than a knockout round.
+    #[serde(default)]
+    pub league: bool,
+    /// The matches of the team in it, in order.
+    #[serde(default)]
+    pub games: Vec<crate::ids::MatchId>,
+    /// Over for the team and judged.
+    #[serde(default)]
+    pub judged: bool,
+}
+
+/// Not in the original: a World Cup a player won with his national team.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct WorldCupWin {
+    pub player: PlayerId,
+    pub season: i32,
+    pub team: ClubId,
+}
+
+/// Not in the original: how many World Cups a player won.
+pub fn world_cups_won(mods: &ModState, player: PlayerId) -> usize {
+    mods.world_cup_wins.iter().filter(|w| w.player == player).count()
+}
+
+/// The best centre-back, full-back and midfielder of a first division in a season.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LeagueBest {
+    pub league: CompetitionId,
+    pub season: i32,
+    /// Centre-back, full-back and midfielder.
+    pub players: [Option<PlayerId>; 3],
+}
+
+/// A player a national team called up for one of its squad injured, over the limit of the
+/// call-up. When the injured one is back, an AI team keeps the better of them; the human coach
+/// is asked (`back`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NationalCover {
+    pub team: ClubId,
+    pub injured: PlayerId,
+    pub cover: PlayerId,
+    /// The injured one is back, waiting for the human coach's answer.
+    #[serde(default)]
+    pub back: bool,
+}
+
+/// National teams that want a human coach (`ay.a(al, boolean)`), waiting for his answer.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct NationalOffer {
+    pub coach: CoachId,
+    pub teams: Vec<ClubId>,
+}
+
+/// A bonus promised for winning, standing for the club's matches (`incentive` in the engine).
+/// Saves from before it stood kept the match too: the field is ignored.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Incentive {
+    pub club: ClubId,
+    /// 1 to 3, an index of `incentive::BOOST` and `incentive::COST`.
+    pub level: usize,
 }
 
 /// An article in `bfmod.Jornal` ("Gazeta do Brasfoot").
@@ -1118,10 +1323,13 @@ pub enum StaffRole {
     Assistant,
     /// `PREPARADOR`: the fitness coach.
     FitnessCoach,
+    /// Not in the original mod: the doctor, who speeds up the players' recovery of energy
+    /// between matches (`brasfoot_engine::energy`).
+    Doctor,
 }
 
 impl StaffRole {
-    pub const ALL: [StaffRole; 3] = [StaffRole::Analyst, StaffRole::Assistant, StaffRole::FitnessCoach];
+    pub const ALL: [StaffRole; 4] = [StaffRole::Analyst, StaffRole::Assistant, StaffRole::FitnessCoach, StaffRole::Doctor];
 }
 
 /// `Comissao.Profissional`

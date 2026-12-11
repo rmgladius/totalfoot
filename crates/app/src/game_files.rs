@@ -143,6 +143,28 @@ impl GameFiles {
         ok.then_some(uri)
     }
 
+    /// Not in the original: a country's round flag for `size` points. From 24 up, the high
+    /// resolution one of `assets/flags.zip` (tools/flags/flags.py), drawn with
+    /// [`FLAG_TEXTURE`]; smaller, or for a country the set lacks, the game's 20 px flag.
+    pub fn national_flag(&self, ctx: &eframe::egui::Context, country: i32, size: f32) -> Option<String> {
+        if size >= 24.0 {
+            let path = format!("{country}.png");
+            let uri = format!("bytes://flags-hd/{path}");
+            let mut loaded = self.loaded.lock().ok()?;
+            let ok = *loaded.entry(uri.clone()).or_insert_with(|| match hd_flags().lock().ok().and_then(|mut zip| read_entry(&mut *zip, &path)) {
+                Some(bytes) => {
+                    ctx.include_bytes(uri.clone(), bytes);
+                    true
+                }
+                None => false,
+            });
+            if ok {
+                return Some(uri);
+            }
+        }
+        self.jar_image(ctx, &format!("aflags/{country}.png"))
+    }
+
     /// The name lists of every country, from the jar, or from the bundled copy without it.
     pub fn name_lists(&self) -> NameLists {
         let from_jar = self
@@ -165,6 +187,15 @@ fn bundled() -> &'static Mutex<zip::ZipArchive<Cursor<&'static [u8]>>> {
         let zip = zip::ZipArchive::new(Cursor::new(&include_bytes!("../assets/game.zip")[..])).expect("assets/game.zip is a zip");
         Mutex::new(zip)
     })
+}
+
+/// The high resolution flags are drawn smaller than they are: mipmaps keep them smooth.
+pub const FLAG_TEXTURE: eframe::egui::TextureOptions = eframe::egui::TextureOptions::LINEAR.with_mipmap_mode(Some(eframe::egui::TextureFilter::Linear));
+
+/// `assets/flags.zip`: the countries' flags at 128 px (tools/flags/flags.py, flag-icons, MIT).
+fn hd_flags() -> &'static Mutex<zip::ZipArchive<Cursor<&'static [u8]>>> {
+    static FLAGS: OnceLock<Mutex<zip::ZipArchive<Cursor<&'static [u8]>>>> = OnceLock::new();
+    FLAGS.get_or_init(|| Mutex::new(zip::ZipArchive::new(Cursor::new(&include_bytes!("../assets/flags.zip")[..])).expect("assets/flags.zip is a zip")))
 }
 
 fn read_entry<R: Read + Seek>(zip: &mut zip::ZipArchive<R>, path: &str) -> Option<Vec<u8>> {
@@ -192,15 +223,22 @@ fn name_files<R: Read + Seek>(zip: &mut zip::ZipArchive<R>) -> HashMap<String, S
 }
 
 pub fn home() -> PathBuf {
-    std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
+    // Not the project's behavior: Windows has no HOME, and without it the careers went to the
+    // folder the game was started from
+    std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Where this app keeps its own saves (`.bfn`).
+/// Where this app keeps its own saves (`.bfn`). Not the project's: TotalFoot's own folder. The
+/// folder of Brasfoot Next, while TotalFoot has none, is renamed to it (careers, data sources and
+/// settings come along); if it can't be, it stays in use.
 pub fn data_dir() -> PathBuf {
-    std::env::var_os("XDG_DATA_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join(".local/share"))
-        .join("brasfoot-next")
+    let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).unwrap_or_else(|| home().join(".local/share"));
+    let dir = base.join("totalfoot");
+    let former = base.join("brasfoot-next");
+    if !dir.exists() && former.is_dir() && std::fs::rename(&former, &dir).is_err() {
+        return former;
+    }
+    dir
 }
 
 pub fn file_stem(path: &Path) -> String {

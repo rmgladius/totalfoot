@@ -45,6 +45,8 @@ pub struct PlayerFilter {
     /// Not in the original: a trait the player has in either of his two places (`mi` and `mj`
     /// look at one place each).
     pub any_trait: Option<i32>,
+    /// Not in the original: only the players whose star is a silver one.
+    pub silver: bool,
 }
 
 /// `D.f(String)`: Latin-1 and Latin Extended-A letters to their base letter, per UTF-16 unit.
@@ -100,6 +102,9 @@ impl PlayerFilter {
             return false;
         }
         if (self.star && !p.star) || (self.world_class && !p.world_class) || (self.for_loan && !p.listed_for_loan) || (self.for_sale && !p.listed_for_sale) {
+            return false;
+        }
+        if self.silver && p.star_level() != brasfoot_model::player::StarLevel::Silver {
             return false;
         }
         let wanted = fold_accents(&self.name);

@@ -239,6 +239,8 @@ fn dump_tactics(out: &mut String, world: &World, engine: &brasfoot_engine::engin
 fn play_day(tactics: bool) -> String {
     let bytes = std::fs::read(fixtures().join("engine-world.s22")).unwrap();
     let mut world = brasfoot_persistence::import::import_s22(bytes).unwrap();
+    // energy changes no duel in the original
+    world.mods.energy_ignored = true;
     let mut runtime = Runtime::new(RandomSource::deterministic(FIRST_SEED));
     let mut hooks = NoSystems { tactics_off: !tactics };
     let mut out = String::new();

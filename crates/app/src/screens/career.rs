@@ -10,7 +10,7 @@ use crate::Navigation;
 use crate::career::{Career, CareerError};
 use crate::game_files::GameFiles;
 use crate::screens::{
-    assets, awards, calendar, champions, friendlies, season_summary, finances, club_history, club_ranking, coaches, contract, head_to_head, history, home, leaders, lineup, loans, management, market, messages, newspaper, offer, player, player_actions, preferences, proposals, retire, round, satellites, search, simulate, squad_offer, stadium, standings, team_of_round, teams, training, trophies, widgets, youth,
+    assets, awards, calendar, champions, codes, friendlies, national_call, national_confirm, national_cover, national_offer, renew_all, season_summary, finances, club_history, club_ranking, coaches, contract, head_to_head, history, home, leaders, lineup, loans, management, market, messages, newspaper, offer, player, player_actions, preferences, proposals, retire, round, satellites, search, simulate, squad_offer, stadium, standings, team_of_round, teams, training, trophies, widgets, youth,
 };
 use crate::{format, glyphs, motion, theme, view};
 
@@ -42,6 +42,8 @@ pub struct CareerScreen {
     pub history_from: Option<ClubId>,
     pub search_open: bool,
     pub preferences_open: bool,
+    /// Not in the original: the window "Códigos".
+    pub codes: Option<codes::CodesState>,
     pub training_open: bool,
     pub newspaper_open: bool,
     pub newspaper_state: Option<newspaper::NewspaperState>,
@@ -60,6 +62,15 @@ pub struct CareerScreen {
     pub retire: Option<retire::RetireState>,
     pub club_history: Option<ClubId>,
     pub loans: Option<ClubId>,
+    /// Not in the original: every contract of the squad renewed at once.
+    pub renew_all: Option<renew_all::RenewAllState>,
+    /// Not in the original: the call-up of the national team the human coaches.
+    pub national_call: Option<national_call::NationalCallState>,
+    /// Not in the original: the answer about a cover of the national team, when keeping him.
+    pub national_cover: national_cover::NationalCoverState,
+    /// Not in the original: the coach chose to change his national team's squad before
+    /// confirming it for the tournament it plays today; the match waits.
+    pub national_confirm_later: bool,
     pub sell: Option<player_actions::SellState>,
     pub numbers: Option<player_actions::NumberState>,
     pub messages_state: messages::MessagesState,
@@ -80,6 +91,9 @@ pub struct CareerScreen {
     pub standings_stage: usize,
     pub standings_rounds: bool,
     pub status: Option<(String, egui::Color32)>,
+    /// Not in the original: the status text that sends the human to his other team's menu,
+    /// gone when he opens it.
+    team_warning: Option<String>,
     /// The note of the "Salvar" entry while the save is written and a moment after.
     pub save_toast: Option<super::save_toast::SaveToast>,
     /// The window "Atualizações e versões".
@@ -145,6 +159,7 @@ impl CareerScreen {
             history_from: None,
             search_open: false,
             preferences_open: false,
+            codes: None,
             training_open: false,
             newspaper_open: false,
             newspaper_state: None,
@@ -163,6 +178,10 @@ impl CareerScreen {
             retire: None,
             club_history: None,
             loans: None,
+            renew_all: None,
+            national_call: None,
+            national_cover: Default::default(),
+            national_confirm_later: false,
             sell: None,
             numbers: None,
             messages_state: Default::default(),
@@ -183,6 +202,7 @@ impl CareerScreen {
             standings_stage: 0,
             standings_rounds: false,
             status: None,
+            team_warning: None,
             save_toast: None,
             #[cfg(not(target_arch = "wasm32"))]
             updates_open: false,
@@ -337,6 +357,43 @@ impl CareerScreen {
                 self.loans = None;
             }
         }
+        // not in the original: the national teams' offer the day kept
+        if self.career.world.mods.national_offer.is_some() {
+            national_offer::window(self, &ctx, t, files);
+        }
+        // not in the original: the squad of the national team for the tournament it starts today
+        if !self.national_confirm_later && !self.other_window_open() && self.career.national_confirmation().is_some() {
+            national_confirm::window(self, &ctx, t, files);
+        }
+        // not in the original: a national team the coach no longer has (sacked) gives way to
+        // his club
+        if brasfoot_engine::clubs::is_national_team(&self.career.world, self.club)
+            && self.career.human_national_team().map(|(_, team)| team) != Some(self.club)
+            && let Some(mine) = self.career.human_club()
+        {
+            self.club = mine;
+            self.selected_player = None;
+        }
+        // not in the original: an injured player of the human's national team is back
+        if self.career.national_cover_back().is_some() {
+            let mut state = std::mem::take(&mut self.national_cover);
+            national_cover::window(self, &mut state, &ctx, t, files);
+            self.national_cover = state;
+        }
+        if let Some(mut state) = self.renew_all.take() {
+            let mut open = true;
+            renew_all::window(self, &mut state, &ctx, t, files, &mut open);
+            if open {
+                self.renew_all = Some(state);
+            }
+        }
+        if let Some(mut state) = self.national_call.take() {
+            let mut open = true;
+            national_call::window(self, &mut state, &ctx, t, files, &mut open);
+            if open && self.career.human_national_team().is_some_and(|(_, team)| team == state.team) {
+                self.national_call = Some(state);
+            }
+        }
         if let Some(mut state) = self.retire.take() {
             let mut open = true;
             retire::window(self, &mut state, &ctx, t, files, &mut open);
@@ -473,6 +530,13 @@ impl CareerScreen {
             preferences::window(self, &ctx, t, files, &mut open);
             self.preferences_open = open;
         }
+        if let Some(mut state) = self.codes.take() {
+            let mut open = true;
+            codes::window(self, &mut state, &ctx, t, files, &mut open);
+            if open {
+                self.codes = Some(state);
+            }
+        }
         let mut open = self.coaches_open;
         if open {
             let mut state = self.coaches_state.take();
@@ -569,7 +633,9 @@ impl CareerScreen {
 
     /// `eg.re()`: "Jogos Amistosos" for the human coach's club, while the season runs.
     pub fn open_friendlies(&mut self) {
-        let Some(club) = self.career.human_club() else { return };
+        // not in the original: the national team's friendlies from its menu
+        let national = self.career.human_national_team().map(|(_, team)| team).filter(|&team| team == self.club);
+        let Some(club) = national.or_else(|| self.career.human_club()) else { return };
         if self.career.world.game.season_over || self.career.world.mods.pre_season.is_some() {
             return;
         }
@@ -661,18 +727,38 @@ impl CareerScreen {
         let mut navigation = Navigation::Stay;
         let config = self.career.systems.config.clone();
         let has_club = self.career.human_club().is_some();
+        let mine = self.career.human_club();
+        let national = self.career.human_national_team().map(|(_, team)| team);
+        let extra = mine.is_some() as usize + national.is_some() as usize;
         ui.horizontal(|ui| {
             // the buttons sit side by side, 64 apart, closer on a narrow window so all fit
             ui.spacing_mut().item_spacing.x = 0.0;
-            let width = ((ui.available_width() - 140.0 - 4.0 * 17.0) / 18.0).clamp(44.0, 64.0);
+            let dividers = if extra > 0 { 5.0 } else { 4.0 };
+            let width = ((ui.available_width() - 140.0 - dividers * 17.0) / (18 + extra) as f32).clamp(44.0, 64.0);
             ui.data_mut(|d| d.insert_temp(egui::Id::unique(TOOL_WIDTH), width));
             ui.add_space(6.0);
             let not_yet = t.text("toolbar-not-ported", None);
+            // not in the original: the main screen of the human's club and, when he coaches one,
+            // of his national team; the one on screen is lit
+            if let Some(mine) = mine
+                && tool_button_lit(ui, t, "toolbar-my-club", glyphs::MY_CLUB, true, "", self.club == mine).clicked()
+            {
+                self.show_team(mine);
+            }
+            if let Some(team) = national
+                && tool_button_lit(ui, t, "toolbar-national-team", glyphs::NATIONAL_TEAM, true, "", self.club == team).clicked()
+            {
+                self.show_team(team);
+            }
+            if extra > 0 {
+                divider(ui);
+            }
             // group 1: the club
             if tool_button(ui, t, files, "toolbar-agenda", glyphs::CALENDAR, true, "").clicked() {
                 self.calendar_open = true;
             }
-            // eg: the training button only with individual skills and a club
+            // eg: the training button only with individual skills and a club; not in the original,
+            // with the classic strength too, for the training load
             if training::available(&self.career.world, self.career.human_club()) && tool_button(ui, t, files, "toolbar-training", glyphs::TRAINING, true, "").clicked() {
                 self.training_open = true;
             }
@@ -726,11 +812,8 @@ impl CareerScreen {
                     self.coaches_open = true;
                     ui.close();
                 }
-                widgets::menu_separator(ui);
-                if widgets::menu_entry(ui, &t.text("coaches-menu-add-remove", None), true, "") {
-                    self.add_coach_open = true;
-                    ui.close();
-                }
+                // not in the original: no "Adicionar/remover técnico"; a second human coach is
+                // not handled by the rest of the game (one human club)
                 widgets::menu_separator(ui);
                 if widgets::menu_entry(ui, &t.text("coaches-menu-latest-changes", None), true, "") {
                     self.coach_changes_open = true;
@@ -818,6 +901,12 @@ impl CareerScreen {
                     ui.close();
                 }
                 widgets::menu_separator(ui);
+                // Not in the original: the codes window
+                if widgets::menu_entry(ui, &t.text("options-codes", None), has_club || national.is_some(), &t.text("codes-no-club", None)) {
+                    self.codes = Some(Default::default());
+                    ui.close();
+                }
+                widgets::menu_separator(ui);
                 if widgets::menu_entry(ui, &t.text("options-save", None), true, "") {
                     if !self.career.saving() {
                         self.save_toast = Some(super::save_toast::SaveToast::started(ui.ctx(), self.career.save_in_background()));
@@ -876,10 +965,27 @@ impl CareerScreen {
         } else {
             (None, None)
         };
-        let day = day_button(ui, day_rect, "play-day", &t.text(key, None), glyphs::LINEUP, enabled && !running);
-        let day = if enabled { day } else { day.on_hover_text(t.text("advance-human-not-ported", None)) };
-        if enabled && !running && day.clicked() {
-            if waiting {
+        // not in the original: the match waiting is another team's (the club's on the national
+        // team's screen, or the other way round): the button stays off and says where to go
+        let elsewhere = waiting.then(|| self.career.human_waiting_for(self.club).is_none()).unwrap_or(false);
+        let wrong = elsewhere.then(|| self.career.human_waiting().map(|(team, _)| self.other_team_text(t, "play-wrong-team", team, None))).flatten();
+        let day = day_button(ui, day_rect, "play-day", &t.text(key, None), glyphs::LINEUP, enabled && !running && wrong.is_none());
+        let day = if !enabled {
+            day.on_hover_text(t.text("advance-human-not-ported", None))
+        } else if let Some(text) = &wrong {
+            day.on_hover_text(text)
+        } else {
+            day
+        };
+        if let Some(text) = wrong {
+            if day.clicked() {
+                self.warn_team(text);
+            }
+        } else if enabled && !running && day.clicked() {
+            if waiting && self.career.national_confirmation().is_some() {
+                // not in the original: the squad is confirmed before the line-up
+                self.national_confirm_later = false;
+            } else if waiting {
                 self.lineup_state = None;
                 self.lineup_open = true;
             } else {
@@ -888,9 +994,20 @@ impl CareerScreen {
         }
         if let Some(skip_rect) = skip_rect {
             let label = if self.fast_forward { "toolbar-fast-forward-stop" } else { "toolbar-fast-forward" };
-            let response = day_button(ui, skip_rect, "play-skip", &t.text(label, None), glyphs::SOCCER_BALL, self.simulate_to.is_none())
-                .on_hover_text(t.text("toolbar-fast-forward-tip", None));
-            if response.clicked() && self.simulate_to.is_none() {
+            // not in the original: another of his teams plays first; the days would stop on its
+            // match, so the button stays off and says where to go
+            let first = (!self.fast_forward).then(|| self.other_team_first()).flatten();
+            let wrong = first.map(|(team, day)| {
+                let date = format::date(t, &self.career.runtime.clock, self.career.world.game.days[day].date);
+                self.other_team_text(t, "play-wrong-team-next", team, Some(date))
+            });
+            let response = day_button(ui, skip_rect, "play-skip", &t.text(label, None), glyphs::SOCCER_BALL, self.simulate_to.is_none() && wrong.is_none());
+            let response = response.on_hover_text(wrong.clone().unwrap_or_else(|| t.text("toolbar-fast-forward-tip", None)));
+            if let Some(text) = wrong {
+                if response.clicked() {
+                    self.warn_team(text);
+                }
+            } else if response.clicked() && self.simulate_to.is_none() {
                 self.fast_forward = !self.fast_forward;
             }
         }
@@ -909,6 +1026,47 @@ impl CareerScreen {
                 }
             }
         }
+    }
+
+    /// Not in the original: "Meu Clube" and "Seleção" show the team; the warning that sent the
+    /// human there goes.
+    fn show_team(&mut self, team: ClubId) {
+        self.club = team;
+        self.selected_player = None;
+        if self.team_warning.is_some() && self.status.as_ref().map(|(text, _)| text) == self.team_warning.as_ref() {
+            self.status = None;
+        }
+        self.team_warning = None;
+    }
+
+    /// Not in the original: the status bar sends the human to his other team's menu.
+    pub fn warn_team(&mut self, text: String) {
+        self.status = Some((text.clone(), theme::WARN));
+        self.team_warning = Some(text);
+    }
+
+    /// Not in the original: the warning that a match belongs to another of the human's teams,
+    /// naming it and the toolbar menu that shows it.
+    pub fn other_team_text(&self, t: &Translator, key: &str, team: ClubId, date: Option<String>) -> String {
+        let national = self.career.human_national_team().is_some_and(|(_, n)| n == team);
+        let menu = t.text(if national { "toolbar-national-team" } else { "toolbar-my-club" }, None);
+        let name = widgets::club_name(t, &self.career.world, team);
+        t.text(key, Some(&args([("team", name), ("menu", menu), ("date", date.unwrap_or_default())])))
+    }
+
+    /// Not in the original: another of the human's teams whose next match comes before the next
+    /// one of the team on screen (or the team on screen has none), with that match's day.
+    fn other_team_first(&self) -> Option<(ClubId, usize)> {
+        let world = &self.career.world;
+        let next_day = |team: ClubId| view::next_match(world, team).and_then(|m| world.game.days.iter().position(|d| d.matches.contains(&m)));
+        let here = next_day(self.club);
+        self.career
+            .human_teams()
+            .into_iter()
+            .filter(|&team| team != self.club)
+            .filter_map(|team| next_day(team).map(|day| (team, day)))
+            .filter(|&(_, day)| here.is_none_or(|h| day < h))
+            .min_by_key(|&(_, day)| day)
     }
 
     /// One day of the world; what is not ported yet goes to the status bar. False when the day
@@ -943,6 +1101,12 @@ impl CareerScreen {
     /// A window over the main screen, the game's (a proposal, the awards) or one the player
     /// opened: the days wait for it to close.
     fn window_open(&self) -> bool {
+        self.other_window_open() || (!self.national_confirm_later && self.career.national_confirmation().is_some())
+    }
+
+    /// The windows of [`Self::window_open`] but the national team's confirmation, which waits
+    /// for them.
+    fn other_window_open(&self) -> bool {
         let world = &self.career.world;
         self.awards.is_some()
             || self.summary.is_some()
@@ -960,6 +1124,10 @@ impl CareerScreen {
             || self.messages_open
             || self.preferences_open
             || self.retire.is_some()
+            || self.renew_all.is_some()
+            || self.national_call.is_some()
+            || world.mods.national_offer.is_some()
+            || self.career.national_cover_back().is_some()
             || self.sell.is_some()
             || self.market.is_some()
             || self.finances.is_some()
@@ -991,6 +1159,11 @@ impl CareerScreen {
             return;
         }
         if self.window_open() {
+            return;
+        }
+        // not in the original: the squad of a tournament is confirmed by hand
+        if self.career.national_confirmation().is_some() {
+            self.national_confirm_later = false;
             return;
         }
         if self.career.human_waiting().is_some() {
@@ -1036,6 +1209,12 @@ fn day_button(ui: &mut egui::Ui, rect: egui::Rect, id: &str, text: &str, glyph: 
 const TOOL_WIDTH: &str = "tool-button-width";
 
 fn tool_button(ui: &mut egui::Ui, t: &Translator, _files: &GameFiles, key: &str, glyph: &str, enabled: bool, not_ported: &str) -> egui::Response {
+    tool_button_lit(ui, t, key, glyph, enabled, not_ported, false)
+}
+
+/// A toolbar button; `lit`, it shows the screen on view: the icon in the accent and a bar under
+/// the name.
+fn tool_button_lit(ui: &mut egui::Ui, t: &Translator, key: &str, glyph: &str, enabled: bool, not_ported: &str, lit: bool) -> egui::Response {
     let width = ui.data(|d| d.get_temp::<f32>(egui::Id::unique(TOOL_WIDTH))).unwrap_or(64.0);
     let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 60.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
     // the modern touch: the button lights up and its icon rises a little under the mouse
@@ -1051,11 +1230,21 @@ fn tool_button(ui: &mut egui::Ui, t: &Translator, _files: &GameFiles, key: &str,
     let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 22.0 - 2.0 * hover), egui::vec2(icon_size, icon_size) * pressed);
     // the icon (Phosphor) in the text color, the accent under the mouse; the screens not ported
     // yet are dimmed and their tooltip says so
-    let tint = if enabled { motion::mix(theme::TEXT, theme::ACCENT, hover) } else { theme::MUTED.gamma_multiply(0.7) };
+    let tint = if !enabled {
+        theme::MUTED.gamma_multiply(0.7)
+    } else if lit {
+        theme::ACCENT
+    } else {
+        motion::mix(theme::TEXT, theme::ACCENT, hover)
+    };
     widgets::paint_icon(ui.painter(), icon_rect.shrink(icon_size * 0.08), glyph, tint);
     let color = if enabled { theme::TEXT } else { theme::MUTED };
     let size = if width < 58.0 { 10.0 } else { 11.0 };
     ui.painter().with_clip_rect(rect).text(egui::pos2(rect.center().x, rect.bottom() - 9.0), egui::Align2::CENTER_CENTER, t.text(key, None), theme::regular(size), color);
+    if lit {
+        let bar = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.bottom() - 1.5), egui::vec2(width * 0.5, 3.0));
+        ui.painter().rect_filled(bar, 1.5, theme::ACCENT);
+    }
     if enabled { response } else { response.on_hover_text(not_ported) }
 }
 

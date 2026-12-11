@@ -107,6 +107,22 @@ pub fn segmented_width(ui: &egui::Ui, choices: &[String]) -> f32 {
     segment_width(ui, choices) * choices.len() as f32 + 4.0 * (choices.len() as f32 - 1.0)
 }
 
+/// [`segmented`] with the choices after `max` off, each with `tip` on the mouse.
+pub fn segmented_upto(ui: &mut egui::Ui, choices: &[String], selected: usize, max: usize, tip: &str) -> Option<usize> {
+    let mut clicked = None;
+    let width = segment_width(ui, choices);
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (i, text) in choices.iter().enumerate() {
+            let on = i <= max;
+            if tab_sized(ui, text, i == selected, on, if on { "" } else { tip }, width).clicked() && on && i != selected {
+                clicked = Some(i);
+            }
+        }
+    });
+    clicked
+}
+
 /// Choices side by side, one on (an option of a form): tabs of equal width. The index clicked.
 pub fn segmented(ui: &mut egui::Ui, choices: &[String], selected: usize) -> Option<usize> {
     let mut clicked = None;

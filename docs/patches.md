@@ -1,6 +1,6 @@
 # Patches
 
-Times, elencos, ligas e imagens do Brasfoot Next ficam em **pacotes de dados**: pastas de arquivos de texto (TOML e CSV) e PNG, versionadas no git. Eles substituem os `teams/*.ban`, `conf_ligas_nacionais/*.cfg` e `conf_estadual/*.ces` do jogo original.
+Times, elencos, ligas e imagens do TotalFoot ficam em **pacotes de dados**: pastas de arquivos de texto (TOML e CSV) e PNG, versionadas no git. Eles substituem os `teams/*.ban`, `conf_ligas_nacionais/*.cfg` e `conf_estadual/*.ces` do jogo original.
 
 Um pacote é uma **base** (um banco completo) ou um **patch** (mudanças sobre uma base). No jogo, a tela Patches empilha as fontes: a base embaixo e os patches por cima, na ordem escolhida. Os dados só entram no **Novo jogo**, e carreiras em andamento nunca mudam.
 
@@ -37,7 +37,7 @@ kind = "patch"                  # "base" ou "patch"
 name = "Liga Exemplo 2026"
 description = "Times e elencos da Liga Exemplo"   # opcional
 version = "2026.1"                                # opcional, texto livre
-extends = "brasfoot-next/database"                # opcional: a base pensada para o patch
+extends = "rmgladius/totalfoot-database"                # opcional: a base pensada para o patch
 
 [remove]                        # só em patches
 clubs = ["bra/clube-que-saiu"]

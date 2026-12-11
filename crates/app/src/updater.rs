@@ -16,8 +16,11 @@ use eframe::egui;
 use serde::{Deserialize, Serialize};
 
 /// The repository whose releases are the app's versions (`.github/workflows/release.yml`).
-pub const REPOSITORY: &str = "Brasfoot-Next/brasfoot-next";
-const USER_AGENT: &str = concat!("brasfoot-next/", env!("CARGO_PKG_VERSION"));
+/// Not the project's: TotalFoot publishes its own releases.
+pub const REPOSITORY: &str = "rmgladius/totalfoot";
+const USER_AGENT: &str = concat!("totalfoot/", env!("CARGO_PKG_VERSION"));
+/// The executable in a release's package.
+const EXECUTABLE: &str = if cfg!(windows) { "totalfoot.exe" } else { "totalfoot" };
 
 /// `major.minor.patch`, as `crates/app/Cargo.toml` and the tags (`v0.2.33`) write it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -244,7 +247,7 @@ fn blocked() -> Option<Blocked> {
         return Some(Blocked::Development);
     }
     let writable = current_exe().ok().and_then(|exe| exe.parent().map(Path::to_owned)).is_some_and(|dir| {
-        let probe = dir.join(".brasfoot-next-update-probe");
+        let probe = dir.join(".totalfoot-update-probe");
         let ok = std::fs::write(&probe, b"").is_ok();
         let _ = std::fs::remove_file(&probe);
         ok
@@ -364,9 +367,9 @@ fn download(asset: &Asset, progress: impl Fn(u64)) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// The executable inside a release's package (`brasfoot-next-<version>-<platform>/brasfoot-next`).
+/// The executable inside a release's package (`totalfoot-<version>-<platform>/totalfoot`).
 fn executable_in(name: &str, package: &[u8]) -> Result<Vec<u8>, String> {
-    let wanted = if cfg!(windows) { "brasfoot-next.exe" } else { "brasfoot-next" };
+    let wanted = EXECUTABLE;
     let is_exe = |path: &str| path.rsplit(['/', '\\']).next() == Some(wanted);
     if name.ends_with(".zip") {
         let mut archive = zip::ZipArchive::new(std::io::Cursor::new(package)).map_err(|e| e.to_string())?;
@@ -445,7 +448,7 @@ mod tests {
 
     #[test]
     fn finds_the_executable_in_a_package() {
-        let wanted = if cfg!(windows) { "brasfoot-next.exe" } else { "brasfoot-next" };
+        let wanted = EXECUTABLE;
         let mut tarball = Vec::new();
         {
             let gz = flate2::write::GzEncoder::new(&mut tarball, flate2::Compression::fast());
@@ -475,7 +478,7 @@ mod tests {
     #[test]
     fn replaces_the_executable() {
         let dir = tempfile::tempdir().unwrap();
-        let exe = dir.path().join(if cfg!(windows) { "brasfoot-next.exe" } else { "brasfoot-next" });
+        let exe = dir.path().join(EXECUTABLE);
         std::fs::write(&exe, b"old").unwrap();
         replace_exe(&exe, b"new").unwrap();
         assert_eq!(std::fs::read(&exe).unwrap(), b"new");

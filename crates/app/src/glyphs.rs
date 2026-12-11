@@ -37,6 +37,8 @@ pub const OPTIONS: &str = "\u{E272}";
 pub const FOR_SALE: &str = "\u{E478}";
 /// Phosphor `signature`
 pub const CONTRACT: &str = "\u{EBAC}";
+/// Phosphor `sign-out`
+pub const LEAVE: &str = "\u{E42A}";
 /// Phosphor `armchair`
 pub const RETIRE: &str = "\u{E012}";
 /// Phosphor `chart-line-up`
@@ -59,6 +61,14 @@ pub const HEAD_TO_HEAD: &str = "\u{E83C}";
 pub const STAR: &str = "\u{E46A}";
 /// Phosphor `users`
 pub const USERS: &str = "\u{E4D6}";
+/// Phosphor `house`
+pub const MY_CLUB: &str = "\u{E2C2}";
+/// Phosphor `flag`
+pub const NATIONAL_TEAM: &str = "\u{E244}";
+/// Phosphor `user-plus`
+pub const CALL_UP: &str = "\u{E4D0}";
+/// Phosphor `user-minus`
+pub const DROP_PLAYER: &str = "\u{E4CE}";
 /// Phosphor `soccer-ball`
 pub const SOCCER_BALL: &str = "\u{E716}";
 /// Phosphor `arrow-fat-up`
@@ -107,3 +117,5 @@ pub const EXTERNAL: &str = "\u{E5DE}";
 pub const HOURGLASS: &str = "\u{E2B8}";
 /// Phosphor `heart`
 pub const HEART: &str = "\u{E2A8}";
+/// Phosphor `key`
+pub const KEY: &str = "\u{E2D6}";

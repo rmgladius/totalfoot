@@ -176,3 +176,159 @@ impl Sim<'_> {
         self.world.competition_mut(cup).main_stage = Some(stage);
     }
 }
+
+/// Not in the original: the calendar days of the national teams, when the clubs do not play
+/// (`best.a`'s kinds 9, the qualifiers, and 14, the Nations League).
+pub const NATIONAL_DAYS: [i32; 2] = [9, 14];
+/// Not in the original: the months (0 is January) of the windows a human's national team
+/// gets its friendlies in: March and April, June, September, October, November.
+const NATIONAL_WINDOWS: [&[i32]; 5] = [&[2, 3], &[5], &[8], &[9], &[10]];
+/// How many days before a window's first day its friendlies are set.
+const NATIONAL_NOTICE: usize = 30;
+/// The friendlies a window gets, and the days at least between them.
+const NATIONAL_PER_WINDOW: usize = 2;
+const NATIONAL_GAP: usize = 3;
+/// The message of a friendly the federation set: its subject (the sender) and its text.
+pub const NATIONAL_FRIENDLY_SENDER: i32 = 36;
+pub const NATIONAL_FRIENDLY_MESSAGE: i32 = 91;
+
+impl Sim<'_> {
+    /// Not in the original: whether the team plays on the day or on one next to it.
+    fn busy_around(&self, team: ClubId, day: usize) -> bool {
+        let last = self.world.game.days.len().saturating_sub(1);
+        (day.saturating_sub(1)..=(day + 1).min(last)).any(|d| self.plays_on(team, d))
+    }
+
+    /// Not in the original: the national team days from the day after tomorrow on that the team
+    /// is free on, with no match the day before or after.
+    pub fn national_friendly_dates(&self, team: ClubId) -> Vec<usize> {
+        let today = self.world.game.day.max(0) as usize;
+        (today + 2..self.world.game.days.len())
+            .filter(|&d| NATIONAL_DAYS.contains(&self.world.game.days[d].kind))
+            .filter(|&d| !self.busy_around(team, d))
+            .collect()
+    }
+
+    /// Not in the original: a national team plays the friendly unless it plays around that day.
+    pub fn national_friendly_answer(&self, rival: ClubId, day: usize) -> FriendlyAnswer {
+        if self.busy_around(rival, day) { FriendlyAnswer::Busy } else { FriendlyAnswer::Accepted }
+    }
+
+    /// Not in the original: a friendly between national teams, at a ground of the home team's
+    /// country. None when the career has no friendly competition.
+    pub fn schedule_national_friendly(&mut self, team: ClubId, rival: ClubId, at_home: bool, day: usize) -> Option<MatchId> {
+        let competition = self.world.game.friendly?;
+        let (home, away) = if at_home { (team, rival) } else { (rival, team) };
+        let country = self.world.club(home).country;
+        let ground = self.any_country(country).and_then(|z| self.national_ground(z, false));
+        Some(self.new_match_in(None, 0, home, away, day, competition, ground))
+    }
+
+    /// Not in the original, which has no friendlies for national teams: the national team of
+    /// each human coach plays two in each window it has no match in, against national teams of
+    /// about its level drawn a month before. A friendly gives way to an official match the
+    /// draws put on its day later.
+    pub(crate) fn national_friendlies(&mut self) {
+        if self.world.game.season_over || self.world.game.friendly.is_none() || self.world.game.days.is_empty() {
+            return;
+        }
+        let teams: Vec<(brasfoot_model::ids::CoachId, ClubId)> =
+            self.world.game.human_coaches.iter().filter_map(|&c| self.world.coach(c).national_team.map(|t| (c, t))).collect();
+        for (coach, team) in teams {
+            self.drop_clashing_friendlies(team);
+            for months in NATIONAL_WINDOWS {
+                self.window_friendlies(coach, team, months);
+            }
+        }
+    }
+
+    /// The friendlies of the team from today on that share their day with another match of it.
+    fn drop_clashing_friendlies(&mut self, team: ClubId) {
+        let Some(friendly) = self.world.game.friendly else { return };
+        let today = self.world.game.day.max(0) as usize;
+        for d in today..self.world.game.days.len() {
+            let ours: Vec<MatchId> = self.world.game.days[d]
+                .matches
+                .iter()
+                .copied()
+                .filter(|&m| {
+                    let g = self.world.game_match(m);
+                    !g.played && (g.home == Some(team) || g.away == Some(team))
+                })
+                .collect();
+            if ours.len() < 2 {
+                continue;
+            }
+            let official = ours.iter().any(|&m| self.world.game_match(m).competition != Some(friendly));
+            // two friendlies on one day keep the first
+            let drop: Vec<MatchId> = if official {
+                ours.into_iter().filter(|&m| self.world.game_match(m).competition == Some(friendly)).collect()
+            } else {
+                ours.into_iter().skip(1).collect()
+            };
+            let day = &mut self.world.game.days[d];
+            day.matches.retain(|m| !drop.contains(m));
+        }
+    }
+
+    fn window_friendlies(&mut self, coach: brasfoot_model::ids::CoachId, team: ClubId, months: &[i32]) {
+        let today = self.world.game.day.max(0) as usize;
+        let window: Vec<usize> =
+            (0..self.world.game.days.len()).filter(|&d| months.contains(&self.runtime.clock.fields(self.world.game.days[d].date).month)).collect();
+        let national: Vec<usize> = window.iter().copied().filter(|&d| NATIONAL_DAYS.contains(&self.world.game.days[d].kind)).collect();
+        let Some(&first) = national.first() else { return };
+        // too early, or the team already plays in the window (an official match or a friendly)
+        if first > today + NATIONAL_NOTICE || window.iter().any(|&d| self.plays_on(team, d)) {
+            return;
+        }
+        let mut days: Vec<usize> = Vec::new();
+        for d in national {
+            if d >= today + 2 && !self.busy_around(team, d) && days.last().is_none_or(|&last| d >= last + NATIONAL_GAP) {
+                days.push(d);
+                if days.len() == NATIONAL_PER_WINDOW {
+                    break;
+                }
+            }
+        }
+        let mut rivals: Vec<ClubId> = Vec::new();
+        for (i, day) in days.into_iter().enumerate() {
+            let Some(rival) = self.friendly_rival(team, day, &rivals) else { continue };
+            rivals.push(rival);
+            // the first at home, the second away
+            let Some(m) = self.schedule_national_friendly(team, rival, i % 2 == 0, day) else { return };
+            let message = brasfoot_model::saved::Message {
+                sender: NATIONAL_FRIENDLY_SENDER,
+                message_id: NATIONAL_FRIENDLY_MESSAGE,
+                day: Some(self.world.today_millis()),
+                game: Some(m),
+                ..Default::default()
+            };
+            self.world.coach_mut(coach).messages.push(message);
+        }
+    }
+
+    /// A national team free around the day, with a squad, of about the team's reputation (any
+    /// level when none is), not one of `taken` nor a human's.
+    fn friendly_rival(&mut self, team: ClubId, day: usize, taken: &[ClubId]) -> Option<ClubId> {
+        let mine = self.world.club(team).reputation;
+        let all: Vec<ClubId> = self
+            .world
+            .game
+            .countries
+            .iter()
+            .filter_map(|&k| self.world.country(k).national_team)
+            .filter(|&r| r != team && !taken.contains(&r))
+            .filter(|&r| {
+                let c = self.world.club(r);
+                !c.human && c.squad.len() >= crate::national_teams::SQUAD_MIN && !self.busy_around(r, day)
+            })
+            .collect();
+        let close: Vec<ClubId> = all.iter().copied().filter(|&r| (self.world.club(r).reputation - mine).abs() <= 1).collect();
+        let pool = if close.is_empty() { all } else { close };
+        if pool.is_empty() {
+            return None;
+        }
+        let i = self.runtime.rng.fresh_int(pool.len() as i32) as usize;
+        Some(pool[i])
+    }
+}

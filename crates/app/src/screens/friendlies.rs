@@ -23,6 +23,9 @@ use crate::{format, glyphs, motion, theme, view};
 /// `a.h`'s fields: the club, its free dates (`un`), the rival picked (`uk`), home or away (`uq`).
 pub struct FriendlyState {
     pub club: ClubId,
+    /// Not in the original: the friendlies of the human's national team, against national
+    /// teams on their days, with no fee.
+    national: bool,
     dates: Vec<usize>,
     date: usize,
     rival: Option<ClubId>,
@@ -43,14 +46,15 @@ struct PendingFriendly {
 
 impl FriendlyState {
     pub fn new(career: &mut Career, club: ClubId) -> Self {
-        let dates = career.friendly_dates(club);
+        let national = brasfoot_engine::clubs::is_national_team(&career.world, club);
+        let dates = if national { career.national_friendly_dates(club) } else { career.friendly_dates(club) };
         // a.h: "Fora" selected
-        FriendlyState { club, dates, date: 0, rival: None, at_home: false, search: String::new(), fee: None, note: None }
+        FriendlyState { club, national, dates, date: 0, rival: None, at_home: false, search: String::new(), fee: None, note: None }
     }
 
     /// `a.h.mK()`: the dates again, after a friendly took one.
     fn refresh(&mut self, career: &mut Career) {
-        self.dates = career.friendly_dates(self.club);
+        self.dates = if self.national { career.national_friendly_dates(self.club) } else { career.friendly_dates(self.club) };
         self.date = 0;
     }
 }
@@ -59,7 +63,7 @@ impl FriendlyState {
 pub fn window(s: &mut CareerScreen, state: &mut FriendlyState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(14);
     motion::dialog(ctx, "friendlies", open, egui::vec2(860.0, 560.0), frame, |ui, open| {
-        let title = t.text("friendly-title", Some(&args([("club", s.career.world.club(state.club).name.clone())])));
+        let title = t.text("friendly-title", Some(&args([("club", widgets::club_name(t, &s.career.world, state.club))])));
         if widgets::dialog_title(ui, files, Some(glyphs::CALENDAR), &title) {
             *open = false;
         }
@@ -95,13 +99,19 @@ pub fn friendly_panel(career: &mut Career, state: &mut FriendlyState, ui: &mut e
             ui.set_width(320.0);
             modkit::strong(ui, &t.text("friendly-pick-rival", None), 12.0, theme::MUTED);
             ui.add_space(4.0);
-            ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(t.text("teams-search-placeholder", None)).desired_width(320.0));
+            let hint = if state.national { "friendly-search-national" } else { "teams-search-placeholder" };
+            ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(t.text(hint, None)).desired_width(320.0));
             ui.add_space(4.0);
             egui::Frame::new().fill(theme::OUTER).inner_margin(6).corner_radius(6).show(ui, |ui| {
                 ui.set_width(308.0);
                 egui::ScrollArea::vertical().id_salt("friendly-tree").max_height((height - 70.0).max(160.0)).show(ui, |ui| {
                     let selected = state.rival.unwrap_or(state.club);
-                    if let Some(c) = teams::club_tree(ui, t, files, &career.world, &state.search, selected, true)
+                    let picked = if state.national {
+                        national_list(ui, t, files, &career.world, &state.search, selected)
+                    } else {
+                        teams::club_tree(ui, t, files, &career.world, &state.search, selected, true)
+                    };
+                    if let Some(c) = picked
                         && c != state.club
                     {
                         state.rival = Some(c);
@@ -130,7 +140,7 @@ fn proposal(career: &mut Career, state: &mut FriendlyState, ui: &mut egui::Ui, t
                     crest(ui, files, &career.world, r, 40.0);
                     ui.vertical(|ui| {
                         let club = career.world.club(r);
-                        ui.label(RichText::new(&club.name).font(theme::bold(16.0)).color(theme::TEXT));
+                        ui.label(RichText::new(widgets::club_name(t, &career.world, r)).font(theme::bold(16.0)).color(theme::TEXT));
                         ui.horizontal(|ui| {
                             widgets::flag(ui, files, club.country, 14.0);
                             let reputation = teams::REPUTATIONS.get(club.reputation.clamp(0, 5) as usize).copied().unwrap_or(teams::REPUTATIONS[0]);
@@ -192,7 +202,18 @@ fn propose(career: &mut Career, state: &mut FriendlyState, t: &Translator) {
     if rival == state.club {
         return;
     }
-    let rival_name = career.world.club(rival).name.clone();
+    let rival_name = widgets::club_name(t, &career.world, rival);
+    if state.national {
+        match career.national_friendly_answer(rival, day) {
+            FriendlyAnswer::Accepted => {
+                career.schedule_national_friendly(state.club, rival, state.at_home, day);
+                state.note = Some((t.text("friendly-answer-accepted", None), theme::GOOD));
+                state.refresh(career);
+            }
+            _ => state.note = Some((t.text("friendly-answer-busy-national", Some(&args([("club", rival_name)]))), theme::WARN)),
+        }
+        return;
+    }
     match career.friendly_answer(state.club, rival, state.at_home, day) {
         FriendlyAnswer::Refused => state.note = Some((t.text("friendly-answer-refused", None), theme::BAD)),
         FriendlyAnswer::Busy => state.note = Some((t.text("friendly-answer-busy", Some(&args([("club", rival_name)]))), theme::WARN)),
@@ -240,7 +261,7 @@ fn scheduled(career: &Career, club: ClubId, ui: &mut egui::Ui, t: &Translator, f
             p.text(egui::pos2(rect.left() + 130.0, y), egui::Align2::LEFT_CENTER, t.text(if home { "calendar-home" } else { "calendar-away" }, None), theme::regular(12.0), theme::MUTED);
             if let Some(r) = if home { g.away } else { g.home } {
                 widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(rect.left() + 180.0, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
-                let name = widgets::fit_text(ui.painter(), &world.club(r).name, theme::bold(12.0), rect.width() - 270.0);
+                let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.0), rect.width() - 270.0);
                 ui.painter().text(egui::pos2(rect.left() + 206.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), theme::TEXT);
             }
             if g.played {
@@ -248,6 +269,36 @@ fn scheduled(career: &Career, club: ClubId, ui: &mut egui::Ui, t: &Translator, f
             }
         }
     });
+}
+
+/// Not in the original: the national teams to pick a friendly's rival from, by name, the ones
+/// whose name has the search (accents and case aside).
+fn national_list(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, search: &str, selected: ClubId) -> Option<ClubId> {
+    let fold = |text: &str| crate::screens::national_call::folded(text);
+    let wanted = fold(search.trim());
+    let mut teams: Vec<(String, ClubId)> = world
+        .game
+        .countries
+        .iter()
+        .filter_map(|&k| world.country(k).national_team)
+        .map(|c| (widgets::club_name(t, world, c), c))
+        .filter(|(name, _)| wanted.is_empty() || fold(name).contains(&wanted))
+        .collect();
+    teams.sort_by_key(|(name, _)| fold(name));
+    let mut picked = None;
+    ui.spacing_mut().item_spacing.y = 0.0;
+    for (name, c) in teams {
+        let (rect, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::click());
+        let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
+        let base = if c == selected { theme::SELECTION } else { theme::OUTER };
+        ui.painter().rect_filled(rect, 4.0, motion::mix(base, theme::HOVER, hover));
+        widgets::paint_club_badge(ui, files, world, c, egui::Rect::from_min_size(egui::pos2(rect.left() + 4.0, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
+        ui.painter().text(egui::pos2(rect.left() + 30.0, rect.center().y), egui::Align2::LEFT_CENTER, name, theme::regular(13.0), theme::TEXT);
+        if response.clicked() {
+            picked = Some(c);
+        }
+    }
+    picked
 }
 
 /// `a.jH`'s fields: the participants (`afC`, the human club first and kept), the formula

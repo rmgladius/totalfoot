@@ -110,6 +110,12 @@ pub fn pick_ai_lineup(
         }
     }
     sort_by_strength(world, &mut candidates);
+    if crate::energy::carries_over(world) {
+        // not in the original: with energy carrying over, a tired player gives way to one of
+        // about his level who is fresher (strength scaled by the energy he would play with)
+        let rested = |p: PlayerId| world.player(p).strength as f64 * crate::energy::pick_share(world, world.player(p));
+        candidates.sort_by(|&a, &b| rested(b).total_cmp(&rested(a)));
+    }
     world.club_mut(club).last_starters.clear();
     world.club_mut(club).last_bench.clear();
     let smart = world.mods.smart_ai && formation <= 0;
@@ -200,6 +206,14 @@ fn squad_values(world: &World, runtime: &mut Runtime, club: ClubId) -> std::sync
     {
         return pairs.clone();
     }
+    let pairs = std::sync::Arc::new(squad_values_now(world, club));
+    runtime.smart_lineups.insert(club, (key, today, pairs.clone()));
+    pairs
+}
+
+/// [`squad_values`] worked out now, kept nowhere.
+fn squad_values_now(world: &World, club: ClubId) -> (Vec<PlayerId>, Vec<(i32, i32, usize)>) {
+    let squad = &world.club(club).squad;
     let individual = world.game.individual_skills;
     let mut slots_used: Vec<i32> = FORMATIONS.iter().skip(1).flatten().copied().collect();
     slots_used.sort_unstable();
@@ -214,9 +228,16 @@ fn squad_values(world: &World, runtime: &mut Runtime, club: ClubId) -> std::sync
         }
     }
     pairs.sort_by(|a, b| b.0.cmp(&a.0));
-    let pairs = std::sync::Arc::new((players, pairs));
-    runtime.smart_lineups.insert(club, (key, today, pairs.clone()));
-    pairs
+    (players, pairs)
+}
+
+/// Not in the original: the formation and XI the smart AI would field today, for the human to
+/// look at before the match: [`smart_eleven`]'s choice with the squad's values worked out now,
+/// nothing kept in the runtime and no number drawn, so looking changes nothing. The club picks
+/// its own at kick-off.
+pub fn likely_ai_eleven(world: &World, club: ClubId, candidates: &[PlayerId], game_match: Option<MatchId>) -> (usize, Vec<Option<PlayerId>>) {
+    let values = squad_values_now(world, club);
+    eleven_from_values(world, club, &values, candidates, game_match)
 }
 
 /// Smart AI: each formation's XI from the squad's values (see [`squad_values`]), the best
@@ -226,7 +247,24 @@ fn squad_values(world: &World, runtime: &mut Runtime, club: ClubId) -> std::sync
 /// Returns the formation and, slot by slot, its player.
 fn smart_eleven(world: &World, runtime: &mut Runtime, club: ClubId, candidates: &[PlayerId], game_match: Option<MatchId>) -> (usize, Vec<Option<PlayerId>>) {
     let values = squad_values(world, runtime, club);
-    let (players, pairs) = (&values.0, &values.1);
+    eleven_from_values(world, club, &values, candidates, game_match)
+}
+
+/// [`smart_eleven`] from the squad's values.
+fn eleven_from_values(world: &World, club: ClubId, values: &(Vec<PlayerId>, Vec<(i32, i32, usize)>), candidates: &[PlayerId], game_match: Option<MatchId>) -> (usize, Vec<Option<PlayerId>>) {
+    let (players, cached) = (&values.0, &values.1);
+    // not in the original: with energy carrying over, each value is scaled by the energy the
+    // player would play with, so a tired one gives way to a fresher one of about his level
+    let rested: Vec<(i32, i32, usize)>;
+    let pairs = if crate::energy::carries_over(world) {
+        let shares: Vec<f64> = players.iter().map(|&p| crate::energy::pick_share(world, world.player(p))).collect();
+        let mut scaled: Vec<(i32, i32, usize)> = cached.iter().map(|&(v, slot, k)| ((v as f64 * shares[k]).round() as i32, slot, k)).collect();
+        scaled.sort_by(|a, b| b.0.cmp(&a.0));
+        rested = scaled;
+        &rested
+    } else {
+        cached
+    };
     let rival = game_match.and_then(|m| {
         let g = world.game_match(m);
         if g.home == Some(club) { g.away.map(|r| (r, 0)) } else { g.home.map(|r| (r, 1)) }

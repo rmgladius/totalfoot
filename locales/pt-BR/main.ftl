@@ -1,5 +1,5 @@
 # General
-app-title = Brasfoot Next
+app-title = TotalFoot
 season-label = Temporada { $season }
 date-short = { $day }/{ $month }/{ $year }
 decimal-separator = ,
@@ -103,8 +103,8 @@ competition-kind-caf-champions = Liga dos Campeões CAF
 competition-kind-afc-champions = Liga dos Campeões AFC
 competition-kind-concacaf-champions = Copa dos Campeões CONCACAF
 competition-kind-ofc-champions = Liga dos Campeões OFC
-competition-kind-super-cup-e = Supercopa da Europa
-competition-kind-super-cup-d = Recopa Sul-Americana
+competition-kind-super-cup-e = Recopa Sul-Americana
+competition-kind-super-cup-d = Supercopa da Europa
 competition-kind-world-cup = Copa do Mundo
 competition-kind-euro = Eurocopa
 competition-kind-copa-america = Copa América
@@ -136,7 +136,7 @@ start-backup-hint = As carreiras ficam guardadas neste navegador. Baixe o arquiv
 start-backup-download = Baixar { $club } ({ $season }ª temporada)
 start-backup-upload = Carregar arquivo .bfn
 start-backup-loaded = Carreira carregada: { $club }
-start-backup-not-a-save = O arquivo { $name } não é um save do Brasfoot Next.
+start-backup-not-a-save = O arquivo { $name } não é um save do TotalFoot.
 
 # Main toolbar (a.eg, bfmod.BarraPrincipal)
 toolbar-home = Início
@@ -155,7 +155,7 @@ toolbar-coaches = Técnicos
 toolbar-market = Mercado
 toolbar-awards = Prêmios
 toolbar-newspaper = Jornal
-newspaper-title = Gazeta do Brasfoot
+newspaper-title = Gazeta do TotalFoot
 newspaper-subtitle = O diário do futebol mundial
 newspaper-no-selection = Selecione uma matéria à esquerda para ler.
 newspaper-section-all = Todas
@@ -199,7 +199,7 @@ news-academy-trials-body = A Academia do <b>{ $club }</b> revelou { $count } nov
 news-youth-plan-report-title = { $club } reorganiza a base
 news-youth-plan-report-body = <b>Base sub-20</b><br><br>O <b>{ $club }</b> enquadrou a base no limite de 20 anos: { $promoted } promovidos ao profissional ({ $loaned } emprestados para ganhar minutos) e { $released } dispensados.
 news-youth-offer-title = { $buyer } quer { $player }
-news-youth-offer-body = O <b>{ $buyer }</b> ofereceu { $fee } pelo júnior { $player }. A proposta está na aba Planejamento da base e vale por 14 dias.
+news-youth-offer-body = O <b>{ $buyer }</b> ofereceu { $fee } pelo júnior { $player }. A proposta está no Mercado da Base, dentro do menu Base, e vale por 14 dias.
 news-stadium-expanded-title = { $club } amplia estádio para { $capacity } lugares
 news-stadium-expanded-body = O <b>{ $club }</b> concluiu a ampliação de sua arena para { $capacity } torcedores.
 news-loan-window-title = Janela de empréstimos
@@ -286,6 +286,8 @@ squad-column-career-goals = GC
 squad-column-assists = A
 squad-column-average = NM
 squad-column-rating = Overall
+squad-column-club = Clube
+squad-no-club = Sem clube
 squad-column-for-sale = V
 squad-column-for-loan = E
 
@@ -454,6 +456,12 @@ lineup-saved-tactics = Táticas salvas
 lineup-button-back = Voltar ao time
 lineup-button-play = Jogar
 lineup-opponent-label = Adversário:
+lineup-rival-show-tip = Ver a escalação provável do adversário
+lineup-rival-back-tip = Voltar à sua escalação
+lineup-rival-title = Escalação provável: { $club }
+lineup-rival-text = Pelos critérios da IA e com a energia de agora. O técnico dele confirma o time na hora do jogo e pode mudar alguém.
+lineup-rival-formation = Formação:
+lineup-rival-back = Voltar à minha escalação
 lineup-pitch-condition = Condição do gramado:
 lineup-pitch-excellent = Excelente
 lineup-pitch-very-good = Muito Boa
@@ -957,6 +965,7 @@ team-of-the-round-division = { $number }ª divisão
 team-of-the-round-round = { $number }ª rodada
 team-of-the-round-none = Ainda não há seleção
 team-of-the-round-best-player = Melhor jogador do ano: { $player }
+team-of-the-round-role-bests = Prata da liga: zagueiro { $centre_back }, lateral { $full_back }, meia { $midfielder }
 
 # best.aq: the knockout rounds as best.aj.d() lists them (ps, px, py, pz, pA, pB, pC, pD, pt)
 round-list-ps-0 = Preliminar 1
@@ -1267,7 +1276,7 @@ human-coaches-hired = Técnico { $name } contratado com sucesso!
 
 # Opening and Support
 opening-support = Suporte e comunidade
-opening-support-detail = Discord, relatos de bugs e sugestões
+opening-support-detail = Relatos de bugs e sugestões
 
 
 ## Kick-off slots of the matches (not in the game: the screens spread a round's matches)

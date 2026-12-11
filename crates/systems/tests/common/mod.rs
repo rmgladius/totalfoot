@@ -54,6 +54,7 @@ pub fn staff_file(t: &Translator, world: &World) -> String {
         StaffRole::Analyst => "ANALISTA",
         StaffRole::Assistant => "AUXILIAR",
         StaffRole::FitnessCoach => "PREPARADOR",
+        StaffRole::Doctor => "MEDICO",
     };
     let line = |tag: &str, m: &StaffMember| {
         format!("{tag}\t{}\t{}\t{}\t{}\t{}\t{}\t-\n", role(m.role), brands::staff(m.name), m.level, m.salary, labels::staff_profile(t, m.profile), m.since)

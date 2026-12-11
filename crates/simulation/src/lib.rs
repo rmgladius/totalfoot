@@ -7,6 +7,7 @@
 pub mod champions_2024;
 pub mod clubs;
 pub mod coach_market;
+pub mod coach_rank;
 pub mod coaches;
 pub mod continental;
 pub mod cup;
@@ -22,6 +23,7 @@ pub mod market;
 pub mod matchday;
 pub mod nations;
 pub mod national_cups;
+pub mod national_job;
 pub mod national_teams;
 pub mod new_game;
 pub mod new_season;
@@ -115,6 +117,7 @@ macro_rules! unported_value {
 
 pub mod tables;
 pub mod titles;
+pub mod training;
 pub mod world_cup_qualifiers;
 pub mod youth;
 

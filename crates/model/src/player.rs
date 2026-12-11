@@ -12,6 +12,16 @@ pub mod position {
     pub const FORWARD: i32 = 4;
 }
 
+/// Not in the original: a player's star, from the least. The original has the star and the
+/// world-class one (the red star); the new game adds the silver one under them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum StarLevel {
+    None,
+    Silver,
+    Star,
+    WorldClass,
+}
+
 /// The traits (`F.ey`, `F.ez`; names in `aq.qM`) the roles look at.
 pub mod traits {
     pub const HEADING: i32 = 5;
@@ -142,6 +152,45 @@ impl Player {
         self.star = star || self.world_class;
     }
 
+    /// Not in the original: his star, the highest he has.
+    pub fn star_level(&self) -> StarLevel {
+        if self.world_class {
+            StarLevel::WorldClass
+        } else if self.star {
+            StarLevel::Star
+        } else if self.silver_star {
+            StarLevel::Silver
+        } else {
+            StarLevel::None
+        }
+    }
+
+    /// Not in the original: a place in the season's awards worth `level`. The first one gives
+    /// that star; one in a later season than the star he has lifts a silver star to a star and
+    /// a star to a world-class one. Places of the same season count once.
+    pub fn earn_star(&mut self, level: StarLevel, season: i32) {
+        let current = self.star_level();
+        let later = self.star_since < season;
+        let next = match current {
+            StarLevel::Silver if later && level >= StarLevel::Silver => level.max(StarLevel::Star),
+            StarLevel::Star if later && level >= StarLevel::Star => StarLevel::WorldClass,
+            _ => current.max(level),
+        };
+        if next == current {
+            return;
+        }
+        match next {
+            StarLevel::WorldClass => {
+                self.world_class = true;
+                self.star = true;
+            }
+            StarLevel::Star => self.star = true,
+            StarLevel::Silver => self.silver_star = true,
+            StarLevel::None => {}
+        }
+        self.star_since = season;
+    }
+
     /// `F.setIdade`: out-of-range ages become 18 (youth) or 35.
     pub fn set_age(&mut self, age: i32) {
         self.age = if self.youth {
@@ -225,14 +274,18 @@ impl Player {
 
     /// `F.fq`: the tiredness of a match, by age.
     pub fn tire_after_match(&mut self) {
-        let amount = match self.age {
+        self.tire(self.match_tiredness());
+    }
+
+    /// The energy `F.fq` takes, by age: in a match, every seven minutes.
+    pub fn match_tiredness(&self) -> i32 {
+        match self.age {
             ..=20 => 1,
             ..=25 => 2,
             ..=31 => 3,
             ..=36 => 4,
             _ => 5,
-        };
-        self.tire(amount);
+        }
     }
 
     /// `F.fr`: recovery between match days. `human_club` is `fg().jZ()`.

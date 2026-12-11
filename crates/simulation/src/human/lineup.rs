@@ -2,6 +2,7 @@
 // be picked (bz.U(boolean)), the grid (bz.lA(), bz.oe(), bz.a(ag, boolean)), a formation of the
 // combo (bz.cU(int)) and the confirmation (bz.oh(), bz.W(boolean), bz.oi()).
 
+use brasfoot_engine::auto_coach::{self, Plan};
 use brasfoot_engine::clubs;
 use brasfoot_engine::lineup::{available, pick_for_slot, sort_by_strength};
 use brasfoot_engine::tables::{BENCH_SLOTS, FORMATIONS};
@@ -109,6 +110,47 @@ impl LineupScreen {
         screen
     }
 
+    /// Not in the original: an AI club's likely line-up, for the human to look at before the
+    /// match: the formation and XI the smart AI would field today (`lineup::likely_ai_eleven`,
+    /// with the energy each would play with), the bench as the AI fills it, the rest in the list.
+    /// The club picks its own at kick-off; this only reads the world. With the formation's
+    /// index in `FORMATIONS`.
+    pub fn preview(world: &World, club: ClubId, game_match: MatchId) -> (LineupScreen, usize) {
+        use brasfoot_engine::lineup::likely_ai_eleven;
+        let today = world.today_millis();
+        let g = world.game_match(game_match);
+        let away = g.home != Some(club);
+        let competition = g.competition.filter(|&c| world.competition(c).kind != 0);
+        let suspended = |p: PlayerId| competition.is_some_and(|c| world.player(p).competition_stats.iter().any(|h| h.competition_id == Some(c) && h.is_suspended()));
+        let mut candidates: Vec<PlayerId> = world.club(club).squad.iter().copied().filter(|&p| !world.player(p).is_injured(today) && !suspended(p)).collect();
+        sort_by_strength(world, &mut candidates);
+        if brasfoot_engine::energy::carries_over(world) {
+            let rested = |p: PlayerId| world.player(p).strength as f64 * brasfoot_engine::energy::pick_share(world, world.player(p));
+            candidates.sort_by(|&a, &b| rested(b).total_cmp(&rested(a)));
+        }
+        let mut screen = LineupScreen { club, game_match, available: candidates.clone(), grid: vec![Place::default(); PLACES], away };
+        let (formation, eleven) = likely_ai_eleven(world, club, &candidates, Some(game_match));
+        for (&slot, p) in FORMATIONS[formation].iter().zip(&eleven) {
+            if let Some(p) = *p {
+                screen.grid[slot as usize] = Place { player: Some(p), shirt: true };
+                candidates.retain(|&c| c != p);
+            }
+        }
+        for (i, &slot) in BENCH_SLOTS.iter().enumerate() {
+            let place = FIRST_BENCH_PLACE + i;
+            if place > LAST_BENCH_PLACE {
+                break;
+            }
+            let pick = pick_for_slot(world, &candidates, slot, true, false);
+            if let Some(p) = pick {
+                candidates.retain(|&c| c != p);
+            }
+            screen.grid[place] = Place { player: pick, shirt: true };
+        }
+        screen.fill_spare_places();
+        (screen, formation)
+    }
+
     fn on_grid(&self, p: PlayerId) -> bool {
         self.grid[1..=LAST_BENCH_PLACE].iter().any(|place| place.player == Some(p))
     }
@@ -166,10 +208,20 @@ impl LineupScreen {
         let mut next = FIRST_SPARE_PLACE;
         for p in self.available.clone() {
             if !self.on_grid(p) {
-                self.grid[next] = Place { player: Some(p), shirt: true };
+                self.put_spare(next, p);
                 next += 1;
             }
         }
+    }
+
+    /// Not in the original, whose list has 92 places: more than 55 players off the pitch and
+    /// the bench (a friendly takes the youth squad too) make the list longer instead of running
+    /// past its end.
+    fn put_spare(&mut self, place: usize, p: PlayerId) {
+        if place >= self.grid.len() {
+            self.grid.resize(place + 1, Place::default());
+        }
+        self.grid[place] = Place { player: Some(p), shirt: true };
     }
 
     /// `bz.a(ag, false)`: the saved line-up, its players who can play in their places.
@@ -266,10 +318,35 @@ impl LineupScreen {
         let mut next = FIRST_SPARE_PLACE;
         for p in self.available.clone() {
             if !picked.contains(&p) {
-                self.grid[next] = Place { player: Some(p), shirt: true };
+                self.put_spare(next, p);
                 next += 1;
             }
         }
+    }
+
+    /// Not in the original: the automatic coach's plan against this match's rival on the grid,
+    /// and its tactic on the club. None when the match has no rival.
+    pub fn auto_pick(&mut self, world: &mut World) -> Option<Plan> {
+        let plan = auto_coach::plan(world, self.club, self.game_match, &self.available)?;
+        self.place_plan(&plan);
+        brasfoot_engine::tactics::set_club_tactic(world, self.club, plan.tactic);
+        Some(plan)
+    }
+
+    /// The plan's eleven in their places, its bench, empty shirts on the bench places left and
+    /// everyone else in the list, as `pick_formation` leaves the grid.
+    fn place_plan(&mut self, plan: &Plan) {
+        self.grid = vec![Place::default(); PLACES];
+        for &(p, slot) in &plan.eleven {
+            self.grid[slot as usize] = Place { player: Some(p), shirt: true };
+        }
+        for place in &mut self.grid[FIRST_BENCH_PLACE..=LAST_BENCH_PLACE] {
+            place.shirt = true;
+        }
+        for (place, &p) in self.grid[FIRST_BENCH_PLACE..=LAST_BENCH_PLACE].iter_mut().zip(&plan.bench) {
+            place.player = Some(p);
+        }
+        self.fill_spare_places();
     }
 
     /// The players on the pitch (places 1 to 25).
@@ -346,6 +423,17 @@ mod tests {
     }
 
     #[test]
+    fn more_players_than_the_list_makes_it_longer() {
+        // a friendly with 35 in the squad and 25 in the youth squad, none on the pitch yet
+        let available: Vec<PlayerId> = (0..60).map(PlayerId).collect();
+        let mut s = LineupScreen { club: ClubId(0), game_match: MatchId(0), available, grid: vec![Place::default(); PLACES], away: false };
+        s.fill_spare_places();
+        let listed: Vec<PlayerId> = s.grid[FIRST_SPARE_PLACE..].iter().filter_map(|place| place.player).collect();
+        assert_eq!(listed.len(), 60);
+        assert_eq!(s.grid.len(), FIRST_SPARE_PLACE + 60);
+    }
+
+    #[test]
     fn a_player_of_the_list_goes_only_to_a_shirt() {
         let mut s = screen();
         // place 7 has no shirt in the 4-4-2; place 1 (the goalkeeper) has one
@@ -355,6 +443,20 @@ mod tests {
         // the list closed up
         assert_eq!(s.grid[FIRST_SPARE_PLACE].player, Some(PlayerId(1)));
         assert_eq!(s.grid[FIRST_SPARE_PLACE + 2].player, None);
+    }
+
+    #[test]
+    fn a_plan_fills_the_pitch_the_bench_and_the_list() {
+        let mut s = screen();
+        s.available = (0..14).map(PlayerId).collect();
+        let eleven: Vec<(PlayerId, i32)> = FORMATIONS[4].iter().enumerate().map(|(i, &slot)| (PlayerId(i as u32), slot)).collect();
+        let plan = Plan { formation: 4, eleven, bench: vec![PlayerId(11), PlayerId(12)], tactic: [0, 0, 0], rival_tactic: [0, 0, 0], forecast: Default::default(), spared: Vec::new() };
+        s.place_plan(&plan);
+        assert_eq!(s.starters(), 11);
+        assert_eq!(s.grid[FIRST_BENCH_PLACE].player, Some(PlayerId(11)));
+        assert_eq!(s.grid[FIRST_BENCH_PLACE + 2], Place { player: None, shirt: true });
+        assert_eq!(s.grid[FIRST_SPARE_PLACE].player, Some(PlayerId(13)));
+        assert_eq!(s.grid[FIRST_SPARE_PLACE + 1].player, None);
     }
 
     #[test]

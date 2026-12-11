@@ -4,11 +4,11 @@
 #
 #   jobs:
 #     pack:
-#       uses: Brasfoot-Next/brasfoot-next/.github/workflows/datapack.yml@main
+#       uses: rmgladius/totalfoot/.github/workflows/datapack.yml@main
 #       permissions:
 #         contents: write
 #       with:
-#         base: brasfoot-next/database   # patches only: the base to validate against
+#         base: rmgladius/totalfoot-database   # patches only: the base to validate against
 name: Data pack
 
 on:
@@ -19,7 +19,7 @@ on:
         type: string
         default: ""
       tool-ref:
-        description: The brasfoot-next branch or tag that builds brasfoot-data
+        description: The totalfoot branch or tag that builds brasfoot-data
         type: string
         default: main
 
@@ -41,7 +41,7 @@ jobs:
 
       - name: Resolve brasfoot-data version
         id: tool
-        run: echo "sha=$(git ls-remote https://github.com/Brasfoot-Next/brasfoot-next '${{ inputs.tool-ref }}' | head -1 | cut -f1)" >> "$GITHUB_OUTPUT"
+        run: echo "sha=$(git ls-remote https://github.com/rmgladius/totalfoot '${{ inputs.tool-ref }}' | head -1 | cut -f1)" >> "$GITHUB_OUTPUT"
 
       - uses: actions/cache@v4
         id: cache
@@ -51,7 +51,7 @@ jobs:
 
       - name: Build brasfoot-data
         if: steps.cache.outputs.cache-hit != 'true'
-        run: cargo install --locked --git https://github.com/Brasfoot-Next/brasfoot-next --rev '${{ steps.tool.outputs.sha }}' brasfoot-datapack --bin brasfoot-data
+        run: cargo install --locked --git https://github.com/rmgladius/totalfoot --rev '${{ steps.tool.outputs.sha }}' brasfoot-datapack --bin brasfoot-data
 
       - name: Validate
         if: github.event_name != 'push'

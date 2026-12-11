@@ -782,6 +782,26 @@ impl Sim<'_> {
         Some((buyer, fee))
     }
 
+    /// Not in the original: when an auction found nobody at `asked`, the best bid under it.
+    /// Buyers go up to the 10% over the market value an auction takes, and come down from there
+    /// to 80% of it. Nothing moves: the human decides.
+    pub fn best_bid(&mut self, p: PlayerId, asked: i32) -> Option<(ClubId, i32)> {
+        let market_value = self.world.player(p).market_value;
+        let share = |percent: i32| (market_value as f64 * percent as f64 / 100.0).round() as i32;
+        let top = share(100 + self.runtime.rng.fresh_int(11));
+        for bid in [top, share(100), share(90), share(80)] {
+            if bid <= 0 || bid >= asked {
+                continue;
+            }
+            let mut n = self.negotiation(p, bid, false, 0);
+            self.find_buyer(&mut n);
+            if let Some(buyer) = n.buyer {
+                return Some((buyer, n.value));
+            }
+        }
+        None
+    }
+
     /// `F.q(ah)`: the player goes on loan for a year (`new components.t(F, ah)`, 366 days from
     /// today), for nothing, on a contract of 365 days (`F.a(club, 0, false, true, false)`).
     pub fn lend(&mut self, p: PlayerId, to: ClubId) {

@@ -23,6 +23,7 @@ pub fn role_lower(t: &Translator, role: StaffRole) -> String {
             StaffRole::Analyst => "findings-role-analyst",
             StaffRole::Assistant => "findings-role-assistant",
             StaffRole::FitnessCoach => "findings-role-fitness-coach",
+            StaffRole::Doctor => "findings-role-doctor",
         },
         None,
     )

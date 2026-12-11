@@ -20,8 +20,11 @@ use serde::{Deserialize, Serialize};
 use self::download::{DownloadError, Http, Phase, Progress};
 use self::store::{PlatformStore, Store};
 
-/// The official database, in every new list of sources.
-pub const OFFICIAL: (&str, &str) = ("brasfoot-next", "database");
+/// The official database, in every new list of sources. Not the project's: TotalFoot's copy of
+/// the Brasfoot Next database (CC BY-SA 4.0).
+pub const OFFICIAL: (&str, &str) = ("rmgladius", "totalfoot-database");
+/// The database a list made before TotalFoot names; it moves to [`OFFICIAL`].
+const FORMER_OFFICIAL: (&str, &str) = ("brasfoot-next", "database");
 /// Where the list of sources is kept in the store.
 const LIST_KEY: &str = "sources.json";
 
@@ -245,11 +248,12 @@ impl Library {
         let library = Library { shared: Arc::default(), store: PlatformStore::open(), detached: false };
         let this = library.clone();
         spawn(move || async move {
-            let list = match this.store.read(LIST_KEY).await {
+            let mut list = match this.store.read(LIST_KEY).await {
                 Some(bytes) => serde_json::from_slice(&bytes).unwrap_or_default(),
                 None => SourceList::default(),
             };
-            this.replace_list(list, false);
+            let moved = move_former_official(&this.store, &mut list).await;
+            this.replace_list(list, moved);
         });
         library
     }
@@ -530,10 +534,50 @@ impl Library {
     }
 }
 
+/// Not the project's: a list that still names the original database names TotalFoot's copy
+/// instead, and the files already downloaded move with it (the copy's pack is the same, so nothing
+/// is downloaded again). True when the list changed.
+async fn move_former_official(store: &impl Store, list: &mut SourceList) -> bool {
+    let official = Location::GitHub { owner: OFFICIAL.0.to_owned(), repo: OFFICIAL.1.to_owned() };
+    let mut changed = false;
+    for source in &mut list.sources {
+        let former = matches!(&source.location, Location::GitHub { owner, repo } if owner == FORMER_OFFICIAL.0 && repo == FORMER_OFFICIAL.1);
+        if !former {
+            continue;
+        }
+        let (from, to) = (source.location.key(), official.key());
+        for key in store.keys(&format!("{from}/")).await {
+            let Some(bytes) = store.read(&key).await else { continue };
+            if store.write(&format!("{to}/{}", &key[from.len() + 1..]), bytes).await.is_ok() {
+                store.remove(&key).await;
+            }
+        }
+        source.location = official.clone();
+        changed = true;
+    }
+    // the copy once, if the list had both
+    let mut seen = std::collections::HashSet::new();
+    list.sources.retain(|s| seen.insert(s.location.key()));
+    changed
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::patches::store::MemStore;
+
+    #[test]
+    fn a_list_of_the_original_database_moves_to_totalfoots_copy() {
+        let store = MemStore::default();
+        let former = Location::GitHub { owner: "brasfoot-next".into(), repo: "database".into() };
+        let mut list = SourceList { sources: vec![Source { location: former, enabled: true, installed: None }] };
+        pollster::block_on(store.write("github/brasfoot-next/database/abc.zip", vec![1, 2, 3])).unwrap();
+        assert!(pollster::block_on(move_former_official(&store, &mut list)));
+        assert!(list.sources[0].location.is_official());
+        assert_eq!(pollster::block_on(store.read("github/rmgladius/totalfoot-database/abc.zip")), Some(vec![1, 2, 3]));
+        assert_eq!(pollster::block_on(store.read("github/brasfoot-next/database/abc.zip")), None);
+        assert!(!pollster::block_on(move_former_official(&store, &mut list)));
+    }
 
     #[test]
     fn github_links_of_every_shape_name_the_repository() {
@@ -545,7 +589,7 @@ mod tests {
         assert_eq!(Location::github(" https://www.github.com/fulano/liga/ "), repo("fulano", "liga"));
         assert_eq!(Location::github("fulano"), None);
         assert_eq!(Location::github("not a link/at all"), None);
-        assert!(Location::github("Brasfoot-Next/Database").unwrap().is_official());
+        assert!(Location::github("rmgladius/TotalFoot-Database").unwrap().is_official());
     }
 
     #[test]

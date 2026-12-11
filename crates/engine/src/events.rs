@@ -14,6 +14,9 @@ pub mod record {
     pub const INJURY: i32 = 5;
     pub const ASSIST: i32 = 8;
     pub const RATING: i32 = 100;
+    /// Not in the original: a ball won back, and a match without conceding at the back.
+    pub const TACKLE: i32 = 101;
+    pub const CLEAN_SHEET: i32 = 102;
 }
 
 /// `F.h(at)`: the player's numbers in a competition, created on first use.
@@ -67,6 +70,8 @@ pub fn record_season(world: &mut World, player: PlayerId, kind: i32, club: ClubI
             }
         }
         record::RATING => k.add_rating(value),
+        record::TACKLE => k.tackles += 1,
+        record::CLEAN_SHEET => k.clean_sheets += 1,
         _ => {}
     }
 }

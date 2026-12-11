@@ -3,7 +3,9 @@
 
 use std::cmp::Ordering;
 
+use brasfoot_engine::position_awards::{self, Numbers, Role};
 use brasfoot_model::ids::{CompetitionId, PlayerId};
+use brasfoot_model::player::StarLevel;
 use brasfoot_model::saved::SeasonSelection;
 
 use crate::Sim;
@@ -71,17 +73,66 @@ impl Sim<'_> {
                 team.clubs.push(self.world.player(p).club);
             }
         }
+        let ranked: Vec<PlayerId> = ratings.iter().filter(|r| r.rated_games >= minimum).filter_map(|r| r.player).take(3).collect();
         let best = ratings.iter().find(|r| r.rated_games >= minimum).and_then(|r| r.player);
+        let chosen = team.players.clone();
         let c = self.world.competition_mut(league);
         c.ratings = ratings;
         c.selections_zy.push(team);
         if let Some(p) = best {
             c.players_zx.push(p);
-            if division_index == 0 {
-                // F.a(Boolean): the best player of a first division becomes a star
-                self.world.player_mut(p).star = true;
+        }
+        if division_index == 0 {
+            // F.a(Boolean): the best player of a first division becomes a star. Not in the
+            // original: the 2nd and 3rd and the team of the season get silver stars, and a star
+            // of an earlier season goes up a step (Player::earn_star)
+            let season = self.world.season();
+            for p in chosen {
+                self.world.player_mut(p).earn_star(StarLevel::Silver, season);
+            }
+            for (i, p) in ranked.into_iter().enumerate() {
+                let level = if i == 0 { StarLevel::Star } else { StarLevel::Silver };
+                self.world.player_mut(p).earn_star(level, season);
+            }
+            self.league_bests(league, minimum);
+        }
+    }
+
+    /// Not in the original: the best centre-back, full-back and midfielder of a first division
+    /// (`position_awards::score` with his average rating in the league and his season at his
+    /// club) get a silver star.
+    fn league_bests(&mut self, league: CompetitionId, minimum: f64) {
+        let season = self.world.season();
+        let mut best: [Option<(PlayerId, f64)>; 3] = [None; 3];
+        for r in &self.world.competition(league).ratings {
+            let Some(p) = r.player else { continue };
+            if r.rated_games < minimum {
+                continue;
+            }
+            let x = self.world.player(p);
+            let Some(role) = Role::of(x.position) else { continue };
+            let club = x.club.map(|c| self.world.club(c).id);
+            let mut n = Numbers { rating: r.average, ..Default::default() };
+            for s in x.season_stats.iter().filter(|s| s.season == season && Some(s.club_id) == club) {
+                n.games += s.games;
+                n.goals += s.goals;
+                n.assists += s.assists;
+                n.tackles += s.tackles;
+                n.clean_sheets += s.clean_sheets;
+                n.red_cards += s.red_cards;
+            }
+            let score = position_awards::score(role, &n);
+            let i = Role::ALL.iter().position(|&k| k == role).expect("a role of the list");
+            if best[i].is_none_or(|(_, b)| score > b) {
+                best[i] = Some((p, score));
             }
         }
+        for (p, _) in best.iter().flatten() {
+            self.world.player_mut(*p).earn_star(StarLevel::Silver, season);
+        }
+        let players = best.map(|b| b.map(|(p, _)| p));
+        self.world.mods.league_bests.retain(|b| !(b.league == league && b.season == season));
+        self.world.mods.league_bests.push(brasfoot_model::mods::LeagueBest { league, season, players });
     }
 
     /// `F.fd()`: one more best-player award this count; enough of them make a world-class

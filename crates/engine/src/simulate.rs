@@ -7,6 +7,7 @@ use brasfoot_model::runtime::Runtime;
 use brasfoot_model::saved::{MatchEvent, StageKind};
 use brasfoot_model::world::World;
 
+use crate::auto_coach::{LAST_REST, Look, Reason, SPARE_UNTIL, SUBSTITUTION_MINUTES, read_match, suggest_changes};
 use crate::engine::MatchEngine;
 use crate::hooks::MatchHooks;
 use crate::lineup::pick_for_slot;
@@ -101,6 +102,43 @@ impl Play<'_> {
     pub fn play_minute(&mut self, engine: &mut MatchEngine, minute: i32, half: i32) {
         self.incidents(half, minute);
         self.engine_tick(engine, half, minute);
+        self.coach_changes(engine, half, minute);
+    }
+
+    /// Not in the original: the automatic coach's substitutions for a human club playing the
+    /// AI (`auto_coach`). At 60' and 75' he makes every change that helps; at any minute he
+    /// replaces an injured player, a tired one (for a fresh one of about his level, until 85')
+    /// and a keeper sent off. Until 80' he keeps one substitution for an injury. No random
+    /// numbers drawn.
+    fn coach_changes(&mut self, engine: &mut MatchEngine, half: i32, minute: i32) {
+        if !self.world.mods.auto_coach {
+            return;
+        }
+        let clubs = [home(self.world, self.game_match), away(self.world, self.game_match)];
+        let elapsed = if half <= 1 { minute } else { 45 + minute };
+        for side in 0..2 {
+            if !self.world.club(clubs[side]).human || self.world.club(clubs[1 - side]).human {
+                continue;
+            }
+            let mut look = Look::Urgent;
+            while half == 2 && SUBSTITUTION_MINUTES.get(engine.coach_checks[side]).is_some_and(|&c| elapsed >= c) {
+                engine.coach_checks[side] += 1;
+                look = Look::Everything;
+            }
+            let left = self.m().substitutions_left[side];
+            if left <= 0 {
+                continue;
+            }
+            let spare = if elapsed < SPARE_UNTIL { 1 } else { 0 };
+            let s = read_match(self.world, self.game_match, side, half, minute);
+            for change in suggest_changes(self.world, &s, look, left) {
+                let urgent = matches!(change.reason, Reason::Injured | Reason::Keeper);
+                if !urgent && self.m().substitutions_left[side] <= spare || change.reason == Reason::Tired && elapsed > LAST_REST {
+                    continue;
+                }
+                self.substitute(side, change.leaving, change.coming, half, minute, change.slot);
+            }
+        }
     }
 
     /// `cD.K(int, int)`: a substitution the human makes in the window `a.cD`
@@ -272,7 +310,7 @@ impl Play<'_> {
             2
         };
         if minute % 7 == 0 {
-            self.tire_players(half);
+            self.tire_players(half, minute);
         }
         let (mut yellow, red, injury) = if half == 1 {
             (YELLOW_FIRST[period] + marking_bonus[marking as usize], RED_FIRST[period], INJURY_FIRST[period])
@@ -304,7 +342,9 @@ impl Play<'_> {
         } else if self.runtime.rng.fresh_int(injury) == 1 {
             self.m_mut().value_fu += 1;
             let club = if side == 1 { a } else { h };
-            if let Some(p) = self.pick_injured(&list) {
+            if let Some(p) = self.pick_injured(&list)
+                && self.injury_sticks(p, half, minute)
+            {
                 self.event(event_kind::INJURY, -1, club, Some(p), None, half, minute);
             }
         } else if half == 2 && minute >= 5 {
@@ -468,11 +508,42 @@ impl Play<'_> {
     }
 
     /// `I.l(int, int)`: every seven minutes the outfield players tire, the keepers only after
-    /// the break.
-    fn tire_players(&mut self, half: i32) {
+    /// the break. Not in the original: with energy carrying over, everyone on the pitch tires by
+    /// his place, age and marking (`energy::tick`), the share of a point left drawn.
+    fn tire_players(&mut self, half: i32, minute: i32) {
         let m = self.m();
-        let players: Vec<PlayerId> = m.home_played.iter().chain(&m.away_played).copied().collect();
-        for p in players {
+        let (home_side, away_side) = (m.home, m.away);
+        let players: Vec<(PlayerId, Option<brasfoot_model::ids::ClubId>)> =
+            m.home_played.iter().map(|&p| (p, home_side)).chain(m.away_played.iter().map(|&p| (p, away_side))).collect();
+        if crate::energy::carries_over(self.world) {
+            let loads = [crate::energy::match_load(self.world, self.game_match, home_side), crate::energy::match_load(self.world, self.game_match, away_side)];
+            let mut hurt = Vec::new();
+            for (p, club) in players {
+                let load = if club == home_side { loads[0] } else { loads[1] };
+                let amount = crate::energy::tick(self.world.player(p), crate::energy::marking(self.world, club)) * load;
+                let whole = amount.floor();
+                let extra = (self.runtime.rng.fresh_int(1000) as f64) < (amount - whole) * 1000.0;
+                self.world.player_mut(p).tire(whole as i32 + extra as i32);
+                // Not in the original: the old and the tired get injured more than the
+                // original's chance (the young and fresh less, in `incidents`); drawn apart from
+                // the match's sequence
+                let player = self.world.player(p);
+                let risk = crate::energy::injury_risk(player.age, player.fitness);
+                if risk > 1.0 && !player.is_injured(self.world.today_millis()) {
+                    let draw = crate::energy::unit(&[1, self.game_match.0 as u64, half as u64, minute as u64, p.0 as u64]);
+                    if draw < (risk - 1.0) * crate::energy::INJURY_PER_TICK
+                        && let Some(club) = club
+                    {
+                        hurt.push((p, club));
+                    }
+                }
+            }
+            for (p, club) in hurt {
+                self.event(event_kind::INJURY, -1, club, Some(p), None, half, minute);
+            }
+            return;
+        }
+        for (p, _) in players {
             let player = self.world.player_mut(p);
             if player.slot != 1 || half == 2 {
                 player.tire_after_match();
@@ -601,6 +672,18 @@ impl Play<'_> {
             _ => 5,
         };
         self.by_table(list, row)
+    }
+
+    /// Not in the original: whether the injury drawn for `p` happens. With energy carrying over,
+    /// the young and the fresh shrug off a share of them (`energy::injury_risk` under 1), drawn
+    /// apart from the match's sequence; the old and the tired get more in `tire_players`.
+    fn injury_sticks(&self, p: PlayerId, half: i32, minute: i32) -> bool {
+        if !crate::energy::carries_over(self.world) {
+            return true;
+        }
+        let player = self.world.player(p);
+        let risk = crate::energy::injury_risk(player.age, player.fitness);
+        risk >= 1.0 || crate::energy::unit(&[2, self.game_match.0 as u64, half as u64, minute as u64, p.0 as u64]) < risk
     }
 
     /// `I.I(ArrayList)`: who gets injured.

@@ -33,7 +33,7 @@ const ATTENTION: Color32 = Color32::from_rgb(0xfa, 0xb2, 0x19);
 const STRONG: Color32 = Color32::from_rgb(0x4c, 0xc3, 0x8a);
 const INFO: Color32 = Color32::from_rgb(0x39, 0x87, 0xe5);
 const DRAW: Color32 = Color32::from_rgb(0xc8, 0xcc, 0xd6);
-const ROLES: [StaffRole; 3] = [StaffRole::Analyst, StaffRole::Assistant, StaffRole::FitnessCoach];
+const ROLES: [StaffRole; 4] = StaffRole::ALL;
 
 #[derive(Clone, Copy)]
 enum Pending {
@@ -451,7 +451,7 @@ fn staff_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut ManagementStat
     let candidates = state.candidates.clone().unwrap_or_default();
     let world = &career.world;
     let mut fire = None;
-    ui.columns(3, |cols| {
+    ui.columns(ROLES.len(), |cols| {
         for (i, role) in ROLES.iter().enumerate() {
             let hired = world.mods.staff.hired(*role).cloned();
             let level = hired.as_ref().map_or(0, |x| x.level);

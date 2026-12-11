@@ -61,7 +61,8 @@ fn listed_squad(world: &brasfoot_model::world::World, club: brasfoot_model::ids:
 
 fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, text: Color32, back: Color32) {
     let mut open_messages = false;
-    let (mut open_record, mut open_loans) = (false, false);
+    let (mut open_record, mut open_loans, mut leave_national) = (false, false, false);
+    let national = s.career.human_national_team().map(|(_, team)| team);
     let world = &s.career.world;
     let club = world.club(s.club);
     // `Fq`, `ug`, `a_`: the crest, the club's name and the coach's
@@ -70,28 +71,37 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
         ui.add_space(6.0);
         ui.vertical(|ui| {
             ui.add_space(10.0);
-            ui.label(egui::RichText::new(&club.name).font(theme::bold(16.0)).color(text));
+            ui.label(egui::RichText::new(widgets::club_name(t, world, s.club)).font(theme::bold(16.0)).color(text));
             if let Some(coach) = club.coach {
-                ui.label(egui::RichText::new(&world.coach(coach).name).font(theme::regular(12.0)).color(theme::MUTED));
-            }
-            if let Some(mine) = s.career.human_club().filter(|&mine| s.club != mine)
-                && super::controls::compact_button(ui, &format!("← {}", t.text("home-back-to-my-club", None)), super::controls::Kind::Secondary, true).clicked()
-            {
-                s.club = mine;
-                s.selected_player = None;
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(&world.coach(coach).name).font(theme::regular(12.0)).color(theme::MUTED));
+                    // not in the original: the World Cups he won as a coach
+                    let id = world.coach(coach).id;
+                    let cups = world.game.world_cup.map_or(0, |c| world.competition(c).titles.iter().filter(|x| x.champion_coach >= 0 && x.champion_coach == id).count());
+                    if cups > 0 {
+                        let (rect, response) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+                        widgets::paint_world_cup(ui.painter(), rect, cups);
+                        response.on_hover_text(t.text("coach-world-cups", Some(&args([("count", cups)]))));
+                    }
+                });
             }
         });
     });
     ui.add_space(10.0);
     ui.horizontal(|ui| {
+        // not in the original: a national team has no money of its own, its players' clubs pay;
+        // the line stays, at zero, so the panel looks like a club's
+        let cash = if brasfoot_engine::clubs::is_national_team(world, s.club) { "0".to_owned() } else { format::money(t, club.cash) };
         widgets::icon_glyph(ui, glyphs::CASH, 18.0, theme::GOOD);
-        ui.label(egui::RichText::new(format::money(t, club.cash)).font(theme::regular(11.0)).color(text));
+        ui.label(egui::RichText::new(cash).font(theme::regular(11.0)).color(text));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             // ze: the unread messages; a click opens the message center (eg.rm())
-            let unread = club.coach.map(|c| world.coach(c).messages.iter().filter(|m| !m.read).count()).unwrap_or(0);
+            // not in the original: only this menu's inbox, the club's or the national team's
+            let national = brasfoot_engine::clubs::is_national_team(world, s.club);
+            let unread = club.coach.map(|c| crate::screens::messages::inbox(world, c, national).into_iter().filter(|&i| !world.coach(c).messages[i].read).count()).unwrap_or(0);
             let label = ui.add(egui::Label::new(egui::RichText::new(unread.to_string()).font(theme::bold(12.0)).color(if unread > 0 { theme::TEXT } else { theme::MUTED })).sense(egui::Sense::click()));
             let icon = widgets::icon_button(ui, glyphs::MESSAGES, 18.0, if unread > 0 { theme::ACCENT } else { theme::MUTED }, true);
-            if (label.clicked() || icon.clicked()) && s.career.human_club().is_some() {
+            if (label.clicked() || icon.clicked()) && club.coach.is_some() {
                 open_messages = true;
             }
         });
@@ -108,7 +118,21 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
         ui.label(egui::RichText::new(line).font(theme::regular(12.0)).color(text));
     }
     ui.add_space(8.0);
-    if let Some(coach) = club.coach {
+    // not in the original: on the national team, the federation's and the fans' confidence in
+    // him there, not at his club
+    let job = (national == Some(s.club)).then(|| {
+        let start = brasfoot_model::mods::NationalJob::START;
+        brasfoot_simulation::national_job::job_of(world, s.club).map_or((start, start), |j| (j.board, j.fans))
+    });
+    if let Some((board, fans)) = job {
+        let a = args([("limit", brasfoot_model::mods::NationalJob::SACKED_BELOW)]);
+        ui.columns(2, |cols| {
+            cols[0].label(egui::RichText::new(t.text("home-national-board", None)).font(theme::bold(11.0)).color(text));
+            widgets::club_bar(&mut cols[0], board, theme::ACCENT).on_hover_text(t.text("home-national-board-tip", Some(&a)));
+            cols[1].label(egui::RichText::new(t.text("home-fan-confidence", None)).font(theme::bold(11.0)).color(text));
+            widgets::club_bar(&mut cols[1], fans, theme::ACCENT).on_hover_text(t.text("home-national-fans-tip", None));
+        });
+    } else if let Some(coach) = club.coach {
         let c = world.coach(coach);
         let fan_tip = fan_tooltip(t, world, &s.career.systems.config);
         ui.columns(2, |cols| {
@@ -129,7 +153,8 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
     ui.add_space(8.0);
     s.play_button(ui, t, files);
     ui.add_space(6.0);
-    if s.selected_player.is_some_and(|p| s.career.world.player(p).club != Some(s.club)) {
+    // a national team's players belong to their clubs: in its squad they stay selected
+    if s.selected_player.is_some_and(|p| s.career.world.player(p).club != Some(s.club) && !s.career.world.club(s.club).squad.contains(&p)) {
         s.selected_player = None;
     }
     let opt_p = s.selected_player.or_else(|| listed_squad(&s.career.world, s.club).first().copied());
@@ -152,12 +177,62 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
             if widgets::icon_button(ui, glyphs::CLUB_RECORD, 24.0, theme::ACCENT, true).on_hover_text(t.text("home-club-record", None)).clicked() {
                 open_record = true;
             }
-            ui.add_space(10.0);
-            if widgets::icon_button(ui, glyphs::LOANS, 24.0, theme::GOOD, true).on_hover_text(t.text("home-loaned-players", None)).clicked() {
-                open_loans = true;
+            // not in the original: a national team lends no one
+            if national != Some(s.club) {
+                ui.add_space(10.0);
+                if widgets::icon_button(ui, glyphs::LOANS, 24.0, theme::GOOD, true).on_hover_text(t.text("home-loaned-players", None)).clicked() {
+                    open_loans = true;
+                }
+            }
+            // not in the original: every contract of the squad renewed at once
+            if s.career.human_club() == Some(s.club) {
+                ui.add_space(10.0);
+                if widgets::icon_button(ui, glyphs::CONTRACT, 24.0, theme::STAR, true).on_hover_text(t.text("renew-all-title", None)).clicked() {
+                    s.renew_all = Some(crate::screens::renew_all::RenewAllState::new(s.club));
+                }
+            }
+            // not in the original: the call-up of the national team the human coaches
+            if national == Some(s.club) {
+                ui.add_space(10.0);
+                if widgets::icon_button(ui, glyphs::USERS, 24.0, theme::STAR, true).on_hover_text(t.text("home-national-call", None)).clicked() {
+                    s.national_call = Some(crate::screens::national_call::NationalCallState::new(s.club));
+                }
+                // leaving the national team: a second click confirms; the toolbar's "Meu Clube"
+                // and "Seleção" switch between the two
+                ui.add_space(10.0);
+                let id = egui::Id::unique(("leave-national-armed", s.club));
+                let armed = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
+                let key = if armed { "home-national-leave-confirm" } else { "home-national-leave" };
+                let button = widgets::icon_button(ui, glyphs::LEAVE, 24.0, theme::TEXT_RED, true).on_hover_text(t.text(key, None));
+                if button.clicked() {
+                    if armed {
+                        leave_national = true;
+                    } else {
+                        s.status = Some((t.text("home-national-leave-confirm", None), theme::WARN));
+                    }
+                    ui.data_mut(|d| d.insert_temp(id, !armed));
+                }
+                if armed && !button.hovered() && button.ctx.input(|i| i.pointer.any_click()) {
+                    ui.data_mut(|d| d.insert_temp(id, false));
+                }
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
-                ui.label(egui::RichText::new(t.text("squad-count", Some(&args([("count", s.career.world.club(s.club).squad.len())])))).font(theme::regular(11.0)).color(text));
+                // not in the original: a national team counts up to its call-up
+                let count = s.career.world.club(s.club).squad.len();
+                let mut tip = None;
+                let line = if brasfoot_engine::clubs::is_national_team(&s.career.world, s.club) {
+                    let covers = brasfoot_simulation::national_teams::covers(&s.career.world, s.club);
+                    if covers > 0 {
+                        tip = Some(t.text("squad-count-national-tip", Some(&args([("covers", covers)]))));
+                    }
+                    t.text("squad-count-national", Some(&args([("count", count), ("max", brasfoot_simulation::national_teams::SQUAD_MAX), ("covers", covers)])))
+                } else {
+                    t.text("squad-count", Some(&args([("count", count)])))
+                };
+                let label = ui.label(egui::RichText::new(line).font(theme::regular(11.0)).color(text));
+                if let Some(tip) = tip {
+                    label.on_hover_text(tip);
+                }
                 widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
             });
         });
@@ -168,6 +243,18 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
     }
     if open_loans {
         s.loans = Some(s.club);
+    }
+    if leave_national {
+        match s.career.leave_national_team() {
+            Ok(()) => {
+                if let Some(mine) = s.career.human_club() {
+                    s.club = mine;
+                    s.selected_player = None;
+                }
+                s.status = Some((t.text("home-national-left", None), theme::GOOD));
+            }
+            Err(e) => s.status = Some((e, theme::WARN)),
+        }
     }
 }
 
@@ -196,13 +283,13 @@ fn next_match(s: &CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameF
     let rival = if home { g.away } else { g.home };
     ui.horizontal(|ui| {
         if let Some(r) = rival {
-            if files.crest(ui.ctx(), &world.club(r).file_ref).is_some() || widgets::designed_crest(world, r).is_some() {
+            if widgets::has_crest(ui.ctx(), files, world, r) {
                 crest(ui, files, world, r, 50.0);
             }
             ui.vertical(|ui| {
                 let name = match view::shown_place(world, g.stage, r) {
-                    Some(p) => t.text("home-rival-place", Some(&args([("club", world.club(r).name.clone()), ("place", p.to_string())]))),
-                    None => world.club(r).name.clone(),
+                    Some(p) => t.text("home-rival-place", Some(&args([("club", widgets::club_name(t, world, r)), ("place", p.to_string())]))),
+                    None => widgets::club_name(t, world, r),
                 };
                 ui.label(egui::RichText::new(name).font(theme::regular(13.0)).color(text));
                 ui.label(egui::RichText::new(widgets::match_round_text(t, world, m)).font(theme::regular(12.0)).color(text));
@@ -273,12 +360,34 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
         ui.painter().text(egui::pos2(x0, rect.center().y), egui::Align2::LEFT_CENTER, fitted, theme::bold(12.0), text);
         ui.add_space(4.0);
         ui.horizontal(|ui| {
+            // not in the original: on the national team the human coaches, the actions of the
+            // player's club give way to dropping him
+            if s.career.human_national_team().is_some_and(|(_, team)| team == s.club) {
+                let world = &s.career.world;
+                let locked = brasfoot_simulation::national_job::squad_locked(world, s.club);
+                let can = world.club(s.club).squad.len() > brasfoot_simulation::national_teams::SQUAD_MIN && locked.is_none();
+                let tip = if let Some(c) = locked {
+                    crate::screens::national_confirm::locked_text(t, world, c)
+                } else if can {
+                    t.text("national-call-drop", None)
+                } else {
+                    t.text("national-call-short", Some(&args([("min", brasfoot_simulation::national_teams::SQUAD_MIN)])))
+                };
+                if widgets::icon_button(ui, glyphs::DROP_PLAYER, 18.0, theme::TEXT_RED, can).on_hover_text(tip).clicked() {
+                    s.career.national_drop(p);
+                }
+                ui.add_space(4.0);
+                if widgets::icon_button(ui, glyphs::CAREER, 18.0, theme::GOOD, true).on_hover_text(t.text("teams-tab-career", None)).clicked() {
+                    s.open_player = Some(p);
+                }
+                return;
+            }
             // Vender (qX, a.jc) or, for a player already for sale, Retirar da Venda (qR)
             let listed = s.career.world.player(p).listed_for_sale;
             let key = if listed { "player-action-not-for-sale" } else { "player-action-for-sale" };
             if widgets::icon_button(ui, glyphs::FOR_SALE, 18.0, if listed { theme::GOOD } else { theme::STAR }, true).on_hover_text(t.text(key, None)).clicked() {
                 if listed {
-                    s.career.world.player_mut(p).listed_for_sale = false;
+                    player_actions::unlist(&mut s.career.world, p);
                 } else {
                     player_actions::apply(s, p, player_actions::PlayerAction::Sell);
                 }
@@ -388,11 +497,21 @@ fn squad_table(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
         today: world.today_millis(),
         next_competition: view::next_match(world, s.club).and_then(|m| world.game_match(m).competition).filter(|&c| world.competition(c).kind != 0),
     };
+    // not in the original: a national team's squad shows each player's club after his name
+    let national = brasfoot_engine::clubs::is_national_team(world, s.club);
+    const CLUB_AT: usize = 4;
+    if national {
+        columns.insert(CLUB_AT, Column::new("squad-column-club", 150.0).ascending());
+    }
     let rows: Vec<Row> = listed_squad(world, s.club)
         .into_iter()
         .map(|p| {
             let mut cells = vec![(Cell::Empty, Sort::Number(0.0))];
             cells.extend(player_table::standard_cells(world, t, p, &context, list));
+            if national {
+                let club = world.player(p).club.map(|c| widgets::club_name(t, world, c)).unwrap_or_else(|| t.text("squad-no-club", None));
+                cells.insert(CLUB_AT, (Cell::Text(club.clone(), theme::MUTED, false), Sort::Text(club)));
+            }
             Row { player: p, cells }
         })
         .collect();

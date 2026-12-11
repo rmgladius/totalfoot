@@ -3,7 +3,8 @@
 // points they give the clubs and their coaches (ah.b, ah.d, al.a, al.b) and the trophies
 // (ah.q, al.q).
 
-use brasfoot_model::ids::{ClubId, CoachId, CompetitionId, StageId};
+use brasfoot_model::ids::{ClubId, CoachId, CompetitionId, PlayerId, StageId};
+use brasfoot_model::player::StarLevel;
 use brasfoot_model::rng::java_round;
 use brasfoot_model::saved::{CompetitionKind, StageKind, TitleRecord, Trophy};
 
@@ -12,6 +13,76 @@ use crate::Sim;
 /// `aq.fs(int)`: national-team competitions.
 pub fn national_teams_kind(kind: i32) -> bool {
     matches!(kind, 7 | 9 | 13 | 14)
+}
+
+/// `aq.sr`: a national league's prize money by division (a row) and place.
+const NATIONAL_PRIZE: [[i32; 6]; 5] = [
+    [0; 6],
+    [5000000, 3500000, 2000000, 1500000, 1000000, 500000],
+    [2500000, 2000000, 1000000, 500000, 250000, 100000],
+    [1500000, 1000000, 500000, 300000, 150000, 75000],
+    [750000, 500000, 300000, 200000, 100000, 50000],
+];
+/// `aq.su`: a state league's first-division prize money by place.
+const STATE_PRIZE: [i32; 4] = [700000, 500000, 300000, 100000];
+
+/// The title messages (sender, text) of the trophies of each kind of competition (`al.q(at)`).
+fn title_message(kind: i32) -> Option<(i32, i32)> {
+    match kind {
+        1 | 2 | 6 => Some((24, 77)),
+        5 => Some((25, 78)),
+        4 => Some((25, 76)),
+        _ => None,
+    }
+}
+
+/// Not in the original: the details that the messages of titles and prizes from older saves lack,
+/// found again for the screen to name them. A title's competition comes from the coach's
+/// trophies: they are sent together and only a new job clears the messages, so the last
+/// messages of a kind match the last trophies of that kind. A knockout prize's round is the
+/// stage's only round with that prize. A league prize's place is the only place with that
+/// amount in the league's table.
+pub fn detail_old_messages(world: &mut brasfoot_model::world::World) {
+    for coach in world.game.human_coaches.clone() {
+        let trophies: Vec<(i32, Option<CompetitionId>)> = world.coach(coach).trophies.iter().map(|t| (t.competition_kind, t.competition)).collect();
+        for kind_message in [(24, 77), (25, 78), (25, 76)] {
+            let won: Vec<CompetitionId> = trophies.iter().filter(|(k, _)| title_message(*k) == Some(kind_message)).filter_map(|&(_, c)| c).collect();
+            let messages: Vec<usize> = world.coach(coach).messages.iter().enumerate().filter(|(_, m)| (m.sender, m.message_id) == kind_message).map(|(i, _)| i).collect();
+            if messages.len() > won.len() {
+                continue;
+            }
+            let won = &won[won.len() - messages.len()..];
+            for (&i, &c) in messages.iter().zip(won) {
+                let m = &mut world.coach_mut(coach).messages[i];
+                if m.competition.is_none() {
+                    m.competition = Some(c);
+                }
+            }
+        }
+        for i in 0..world.coach(coach).messages.len() {
+            let m = &world.coach(coach).messages[i];
+            let Some(money) = m.money else { continue };
+            if (m.sender, m.message_id) == (26, 79) && m.round.is_none() {
+                let Some(stage) = m.stage.filter(|s| s.index() < world.stages.len()) else { continue };
+                let rounds: Vec<usize> = world.stage(stage).rounds.iter().enumerate().filter(|(_, r)| r.prize as i64 == money).map(|(r, _)| r).collect();
+                if let [round] = rounds[..] {
+                    world.coach_mut(coach).messages[i].round = Some(round as i32);
+                }
+            } else if (m.sender, m.message_id) == (26, 80) && m.place.is_none() {
+                let Some(c) = m.competition.filter(|c| c.index() < world.competitions.len()) else { continue };
+                let comp = world.competition(c);
+                let table: &[i32] = match (comp.kind, comp.division) {
+                    (3, 0) => &STATE_PRIZE,
+                    (1, d) if (1..NATIONAL_PRIZE.len() as i32).contains(&d) => &NATIONAL_PRIZE[d as usize],
+                    _ => continue,
+                };
+                let places: Vec<usize> = table.iter().enumerate().filter(|(_, p)| **p as i64 == money).map(|(p, _)| p).collect();
+                if let [place] = places[..] {
+                    world.coach_mut(coach).messages[i].place = Some(place as i32 + 1);
+                }
+            }
+        }
+    }
 }
 
 impl Sim<'_> {
@@ -67,6 +138,8 @@ impl Sim<'_> {
         let kind = self.world.competition(c).kind;
         self.world.competition_mut(c).titles.push(record.clone());
         self.title_hook(c);
+        // not in the original: the World Cup rewards its champions and the clubs that gave players
+        self.world_cup_rewards(c, champion);
         if let Some(scorer) = scorer {
             record.top_scorer_goals = scorer.goals;
             if let Some(p) = scorer.player {
@@ -76,8 +149,15 @@ impl Sim<'_> {
                     record.top_scorer_club = self.world.club(club).id;
                 }
                 if stage.is_some_and(|s| self.world.stage(s).kind_code() == 1 && self.stage_division(s) == 1) {
-                    // F.a(Boolean): the top scorer of a first division becomes a star
-                    self.world.player_mut(p).star = true;
+                    // F.a(Boolean): the top scorer of a first division becomes a star. Not in
+                    // the original: the next two get silver stars, and a star of an earlier
+                    // season goes up a step (Player::earn_star)
+                    let season = self.world.season();
+                    let next: Vec<PlayerId> = self.world.competition(c).scorers.iter().filter_map(|s| s.player).filter(|&q| q != p).take(2).collect();
+                    self.world.player_mut(p).earn_star(StarLevel::Star, season);
+                    for q in next {
+                        self.world.player_mut(q).earn_star(StarLevel::Silver, season);
+                    }
                 }
             }
             *self.world.competition_mut(c).titles.last_mut().expect("just added") = record;
@@ -232,15 +312,7 @@ impl Sim<'_> {
     /// `ah.c(at, int)`: a human club's (with the smart AI, any club's) prize for its place in a national league (`aq.sr` by
     /// division) or a state league's first level (`aq.su`), with a message to its coach.
     fn league_prize(&mut self, club: ClubId, c: CompetitionId, position: i32) {
-        const NATIONAL: [[i32; 6]; 5] = [
-            [0; 6],
-            [5000000, 3500000, 2000000, 1500000, 1000000, 500000],
-            [2500000, 2000000, 1000000, 500000, 250000, 100000],
-            [1500000, 1000000, 500000, 300000, 150000, 75000],
-            [750000, 500000, 300000, 200000, 100000, 50000],
-        ];
-        // aq.su: state league first-division prize money
-        const STATE_PRIZE: [i32; 4] = [700000, 500000, 300000, 100000];
+        const NATIONAL: [[i32; 6]; 5] = NATIONAL_PRIZE;
         let index = (position - 1) as usize;
         let division = self.world.club(club).division;
         let kind = self.world.competition(c).kind;
@@ -251,12 +323,14 @@ impl Sim<'_> {
         } else {
             NATIONAL[division as usize].get(index).copied().unwrap_or(0)
         };
+        // not in the original: less with the automatic coach
+        let prize = self.world.auto_coach_prize(club, Some(c), prize as i64) as i32;
         if prize > 0 {
             self.world.club_earning(club, prize, 3);
             if let Some(coach) = self.world.club(club).coach
                 && self.world.coach(coach).human
             {
-                let about = brasfoot_engine::messages::Composed { competition: Some(c), money: Some(prize as i64), ..Default::default() };
+                let about = brasfoot_engine::messages::Composed { competition: Some(c), money: Some(prize as i64), place: Some(position), ..Default::default() };
                 brasfoot_engine::messages::send_composed(self.world, coach, 26, 80, about);
             }
         }
@@ -400,7 +474,9 @@ impl Sim<'_> {
     /// `al.q(at)`: the coach's trophy, and the board and fans' joy.
     fn coach_trophy(&mut self, coach: CoachId, c: CompetitionId) {
         let kind = self.world.competition(c).kind;
-        let club = if kind == 7 { self.world.coach(coach).national_team } else { self.coach_club(coach) };
+        // not in the original: the Finalíssima's and the Nations League's are the national
+        // team's too, like the cups' (kind 7), not his club's
+        let club = if national_teams_kind(kind) { self.world.coach(coach).national_team } else { self.coach_club(coach) };
         let mut trophy = Trophy {
             season: self.world.season(),
             club_id: club.map(|x| self.world.club(x).id).unwrap_or(-1),
@@ -439,17 +515,17 @@ impl Sim<'_> {
             match kind {
                 4 => {
                     let confederation = brasfoot_model::countries::confederation(self.world.club(club).country);
-                    brasfoot_engine::messages::send_continental_title(self.world, coach, confederation);
+                    brasfoot_engine::messages::send_continental_title(self.world, coach, confederation, c);
                 }
-                1 | 2 | 6 => brasfoot_engine::messages::send(self.world, coach, 24, 77, String::new(), String::new()),
-                5 => brasfoot_engine::messages::send(self.world, coach, 25, 78, String::new(), String::new()),
+                1 | 2 | 6 => brasfoot_engine::messages::send_title(self.world, coach, 24, 77, c),
+                5 => brasfoot_engine::messages::send_title(self.world, coach, 25, 78, c),
                 _ => {}
             }
         }
     }
 
     /// `al.ck(int)` then `al.cj(int)`.
-    fn fans_and_board(&mut self, coach: CoachId, fans: i32, board: i32) {
+    pub(crate) fn fans_and_board(&mut self, coach: CoachId, fans: i32, board: i32) {
         let c = self.world.coach_mut(coach);
         c.fan_support = (c.fan_support + fans).clamp(0, 100);
         if board != 0 {

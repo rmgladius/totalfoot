@@ -139,6 +139,8 @@ impl Career {
         };
         // the original's load relinks the transfer history by the numbers of the save (g.b.Aj)
         world.relink_transfers();
+        // not in the original: what the title and prize messages of an older save left out
+        brasfoot_simulation::titles::detail_old_messages(&mut world);
         #[cfg(not(target_arch = "wasm32"))]
         let migrated_mods = if world.mods == brasfoot_model::mods::ModState::default()
             && let Some(ref s22) = meta.imported_from
@@ -310,21 +312,38 @@ impl Career {
     /// `best.f.ay()`: the first human club playing today whose line-up is not confirmed yet,
     /// with its match.
     pub fn human_waiting(&self) -> Option<(ClubId, MatchId)> {
+        self.human_waiting_all().into_iter().next()
+    }
+
+    /// Not in the original: every match of the day that waits for a human line-up, with the
+    /// team; the club and the national team he coaches may both play on a day.
+    pub fn human_waiting_all(&self) -> Vec<(ClubId, MatchId)> {
+        let mut out = Vec::new();
         if self.world.game.season_over {
-            return None;
+            return out;
         }
-        let day = self.world.game.days.get(self.world.game.day.max(0) as usize)?;
+        let Some(day) = self.world.game.days.get(self.world.game.day.max(0) as usize) else { return out };
         for &m in &day.matches {
             let g = self.world.game_match(m);
             for club in [g.home, g.away].into_iter().flatten() {
                 let c = self.world.club(club);
                 let played = if g.home == Some(club) { &g.home_played } else { &g.away_played };
                 if c.human && (!c.lineup_set || played.is_empty()) {
-                    return Some((club, m));
+                    out.push((club, m));
                 }
             }
         }
-        None
+        out
+    }
+
+    /// Not in the original: the match of this team that waits for the human's line-up today.
+    pub fn human_waiting_for(&self, club: ClubId) -> Option<MatchId> {
+        self.human_waiting_all().into_iter().find(|&(c, _)| c == club).map(|(_, m)| m)
+    }
+
+    /// Not in the original: the teams the human coaches, his club first, then his national team.
+    pub fn human_teams(&self) -> Vec<ClubId> {
+        self.human_club().into_iter().chain(self.human_national_team().map(|(_, team)| team)).collect()
     }
 
     /// Days can be played while every club is the AI's: the player's side of a match day is
@@ -341,6 +360,9 @@ impl Career {
             let mut sim = Sim { world: &mut career.world, runtime: &mut career.runtime, hooks: &mut career.systems, human: None };
             sim.start_new_world(options);
             sim.create_world(new_game, options, year);
+            // not in the original: the automatic coach, by the career's rule
+            sim.world.mods.auto_coach_allowed = options.auto_coach_allowed;
+            sim.world.mods.auto_coach &= options.auto_coach_allowed;
         }));
         result.map_err(|panic| CareerError::NotPortedYet(panic_text(panic)))?;
         Ok(career)
@@ -368,6 +390,21 @@ impl Career {
     /// `f.a.a(ah, ah, int, int)`
     pub fn friendly_answer(&mut self, club: ClubId, rival: ClubId, at_home: bool, day: usize) -> FriendlyAnswer {
         self.sim().friendly_answer(club, rival, at_home, day)
+    }
+
+    /// Not in the original: the days a national team may play a friendly on.
+    pub fn national_friendly_dates(&mut self, team: ClubId) -> Vec<usize> {
+        self.sim().national_friendly_dates(team)
+    }
+
+    /// Not in the original: the answer of a national team to a friendly.
+    pub fn national_friendly_answer(&mut self, rival: ClubId, day: usize) -> FriendlyAnswer {
+        self.sim().national_friendly_answer(rival, day)
+    }
+
+    /// Not in the original: a friendly of the human's national team.
+    pub fn schedule_national_friendly(&mut self, team: ClubId, rival: ClubId, at_home: bool, day: usize) {
+        self.sim().schedule_national_friendly(team, rival, at_home, day);
     }
 
     /// `a.h.mL()`: the friendly, its fee paid first when the rival asked for one.
@@ -485,6 +522,67 @@ impl Career {
         Sim { world: &mut self.world, runtime: &mut self.runtime, hooks: &mut self.systems, human: None }.answer_fine(club, coach, index, fine)
     }
 
+    /// Not in the original: the answer of the national teams' offer window
+    /// (`mods.national_offer`), the team taken or none. True when the coach took it.
+    pub fn answer_national_offer(&mut self, team: Option<ClubId>) -> Result<bool, String> {
+        let Some(offer) = self.world.mods.national_offer.take() else { return Ok(false) };
+        let Some(team) = team.filter(|t| offer.teams.contains(t)) else { return Ok(false) };
+        let result = catch_unwind(AssertUnwindSafe(|| Sim { world: &mut self.world, runtime: &mut self.runtime, hooks: &mut self.systems, human: None }.take_national_team(offer.coach, team)));
+        result.map_err(panic_text)
+    }
+
+    /// Not in the original: the national team a human coach coaches, with him.
+    pub fn human_national_team(&self) -> Option<(brasfoot_model::ids::CoachId, ClubId)> {
+        self.world.game.human_coaches.iter().find_map(|&c| self.world.coach(c).national_team.map(|t| (c, t)))
+    }
+
+    /// Not in the original: the human coach calls a player up to his national team.
+    pub fn national_call_up(&mut self, player: brasfoot_model::ids::PlayerId) -> bool {
+        let Some((_, team)) = self.human_national_team() else { return false };
+        brasfoot_simulation::national_teams::call_up_player(&mut self.world, team, player)
+    }
+
+    /// Not in the original: the human coach drops a player from his national team.
+    pub fn national_drop(&mut self, player: brasfoot_model::ids::PlayerId) -> bool {
+        let Some((_, team)) = self.human_national_team() else { return false };
+        brasfoot_simulation::national_teams::drop_player(&mut self.world, team, player)
+    }
+
+    /// Not in the original: the cover of the human's national team whose injured player is back,
+    /// waiting for his answer: the injured and the cover.
+    pub fn national_cover_back(&self) -> Option<(ClubId, brasfoot_model::ids::PlayerId, brasfoot_model::ids::PlayerId)> {
+        let (_, team) = self.human_national_team()?;
+        self.world.mods.national_covers.iter().find(|c| c.team == team && c.back).map(|c| (team, c.injured, c.cover))
+    }
+
+    /// Not in the original: the human coach keeps the cover of an injured player who is back or
+    /// lets him go, with who leaves when keeping him passes the limit.
+    pub fn answer_national_cover(&mut self, injured: brasfoot_model::ids::PlayerId, keep: bool, leaving: Option<brasfoot_model::ids::PlayerId>) -> bool {
+        let Some((_, team)) = self.human_national_team() else { return false };
+        brasfoot_simulation::national_teams::answer_cover(&mut self.world, team, injured, keep, leaving)
+    }
+
+    /// Not in the original: the tournament match of the human's national team waiting today
+    /// whose squad he has not confirmed: the team, the competition and the match.
+    pub fn national_confirmation(&self) -> Option<(ClubId, brasfoot_model::ids::CompetitionId, MatchId)> {
+        let (_, team) = self.human_national_team()?;
+        brasfoot_simulation::national_job::confirmation_pending(&self.world, team).map(|(c, m)| (team, c, m))
+    }
+
+    /// Not in the original: the human coach confirms his national team's squad for the
+    /// tournament it plays today.
+    pub fn confirm_national_squad(&mut self) -> bool {
+        let Some((_, team)) = self.human_national_team() else { return false };
+        brasfoot_simulation::national_job::confirm_squad(&mut self.world, team)
+    }
+
+    /// Not in the original: the human coach leaves his national team to an AI coach.
+    pub fn leave_national_team(&mut self) -> Result<(), String> {
+        let Some((coach, _)) = self.human_national_team() else { return Ok(()) };
+        let result = catch_unwind(AssertUnwindSafe(|| Sim { world: &mut self.world, runtime: &mut self.runtime, hooks: &mut self.systems, human: None }.leave_national_team(coach)));
+        result.map_err(panic_text)
+    }
+
     /// `cD.H(int, int)`: a move of the human in the substitutions window.
     pub fn move_in_match(&mut self, grid: &mut MatchGrid, from: usize, to: usize, half: i32, minute: i32, half_time: bool) -> bool {
         Sim { world: &mut self.world, runtime: &mut self.runtime, hooks: &mut self.systems, human: None }.move_in_match(grid, from, to, half, minute, half_time)
@@ -497,7 +595,11 @@ impl Career {
         let result = catch_unwind(AssertUnwindSafe(|| {
             let mut guard = 0;
             while let Some((club, m)) = self.human_waiting() {
-                let screen = brasfoot_simulation::human::lineup::LineupScreen::open(&mut self.world, club, m);
+                let mut screen = brasfoot_simulation::human::lineup::LineupScreen::open(&mut self.world, club, m);
+                // not in the original: the automatic coach picks the line-up
+                if self.world.mods.auto_coach {
+                    screen.auto_pick(&mut self.world);
+                }
                 if screen.confirm(&mut self.world).is_err() {
                     let side = if self.world.game_match(m).home == Some(club) { 1 } else { 2 };
                     let smart = self.world.mods.smart_ai;

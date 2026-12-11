@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use brasfoot_engine::position_awards::Role;
 use brasfoot_i18n::{Translator, args, labels};
 use brasfoot_model::ids::ClubId;
 use brasfoot_model::mods::{AwardExtra, AwardKind, ClubSeason, Idol, RecordKind, TeamSlot};
@@ -37,6 +38,10 @@ pub enum Tab {
     GoldenShoe,
     GoldenGlove,
     GoldenBoy,
+    /// Not in the original: the best centre-backs, full-backs and midfielders.
+    CentreBack,
+    FullBack,
+    Midfielder,
     Coach,
     TeamOfTheYear,
     Winners,
@@ -45,11 +50,14 @@ pub enum Tab {
     SuperMundial,
 }
 
-const TABS: [(Tab, &str); 10] = [
+const TABS: [(Tab, &str); 13] = [
     (Tab::BallonDor, "awards-ceremony-tab-ballon-dor"),
     (Tab::GoldenShoe, "awards-ceremony-tab-golden-shoe"),
     (Tab::GoldenGlove, "awards-ceremony-tab-golden-glove"),
     (Tab::GoldenBoy, "awards-ceremony-tab-golden-boy"),
+    (Tab::CentreBack, "awards-ceremony-tab-centre-back"),
+    (Tab::FullBack, "awards-ceremony-tab-full-back"),
+    (Tab::Midfielder, "awards-ceremony-tab-midfielder"),
     (Tab::Coach, "awards-ceremony-tab-coach"),
     (Tab::TeamOfTheYear, "awards-ceremony-tab-team-of-year"),
     (Tab::Winners, "awards-ceremony-tab-winners"),
@@ -152,6 +160,15 @@ pub fn window(s: &mut CareerScreen, state: &mut AwardsState, ctx: &egui::Context
                         let rows = ballon_rows(t, world, &state.season.golden_boy(15));
                         table(ui, files, "awards-golden-boy", &columns(t, BALLON_COLUMNS), &rows, true);
                     }
+                    Tab::CentreBack | Tab::FullBack | Tab::Midfielder => {
+                        let role = match state.tab {
+                            Tab::CentreBack => Role::CentreBack,
+                            Tab::FullBack => Role::FullBack,
+                            _ => Role::Midfielder,
+                        };
+                        let rows = role_rows(t, world, role, &state.season.best_in_role(world, role, 20));
+                        table(ui, files, "awards-role", &columns(t, role_columns(role)), &rows, true);
+                    }
                     Tab::Coach => coach_tab(ui, t, files, world, state),
                     Tab::TeamOfTheYear => team_tab(ui, t, files, world, state),
                     Tab::Winners => {
@@ -231,6 +248,12 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
     }
     if let Some(c) = season.golden_boy(1).first() {
         others.push(t.text("awards-ceremony-header-golden-boy", Some(&args([("player", world.player(c.player).name.clone())]))));
+    }
+    // not in the original: the best centre-back, full-back and midfielder
+    for (role, key) in [(Role::CentreBack, "awards-ceremony-header-centre-back"), (Role::FullBack, "awards-ceremony-header-full-back"), (Role::Midfielder, "awards-ceremony-header-midfielder")] {
+        if let Some(c) = season.best_in_role(world, role, 1).first() {
+            others.push(t.text(key, Some(&args([("player", world.player(c.player).name.clone())]))));
+        }
     }
     if let Some(c) = state.coaches.first() {
         others.push(t.text("awards-ceremony-header-coach", Some(&args([("name", world.coach(c.coach).name.clone())]))));
@@ -465,6 +488,71 @@ fn shoe_rows(t: &Translator, world: &World, list: &[&Candidate]) -> Vec<Vec<Cell
                 c.goals.into(),
                 format::rating(t, c.weighted_goals()).into(),
             ]
+        })
+        .collect()
+}
+
+const CENTRE_BACK_COLUMNS: &[ColumnSpec] = &[
+    ("awards-ceremony-column-rank", 34.0),
+    ("awards-ceremony-column-player", 210.0),
+    ("awards-ceremony-column-age", 45.0),
+    ("awards-ceremony-column-club", 190.0),
+    ("awards-ceremony-column-games-short", 40.0),
+    ("awards-ceremony-column-tackles", 75.0),
+    ("awards-ceremony-column-clean-sheets", 100.0),
+    ("awards-ceremony-column-goals-short", 40.0),
+    ("awards-ceremony-column-rating", 55.0),
+    ("awards-ceremony-column-points", 60.0),
+];
+const FULL_BACK_COLUMNS: &[ColumnSpec] = &[
+    ("awards-ceremony-column-rank", 34.0),
+    ("awards-ceremony-column-player", 210.0),
+    ("awards-ceremony-column-age", 45.0),
+    ("awards-ceremony-column-club", 190.0),
+    ("awards-ceremony-column-games-short", 40.0),
+    ("awards-ceremony-column-tackles", 75.0),
+    ("awards-ceremony-column-assists-short", 40.0),
+    ("awards-ceremony-column-clean-sheets", 100.0),
+    ("awards-ceremony-column-rating", 55.0),
+    ("awards-ceremony-column-points", 60.0),
+];
+const MIDFIELDER_COLUMNS: &[ColumnSpec] = &[
+    ("awards-ceremony-column-rank", 34.0),
+    ("awards-ceremony-column-player", 210.0),
+    ("awards-ceremony-column-age", 45.0),
+    ("awards-ceremony-column-club", 190.0),
+    ("awards-ceremony-column-games-short", 40.0),
+    ("awards-ceremony-column-goals-short", 40.0),
+    ("awards-ceremony-column-assists-short", 40.0),
+    ("awards-ceremony-column-tackles", 75.0),
+    ("awards-ceremony-column-rating", 55.0),
+    ("awards-ceremony-column-points", 60.0),
+];
+
+fn role_columns(role: Role) -> &'static [ColumnSpec] {
+    match role {
+        Role::CentreBack => CENTRE_BACK_COLUMNS,
+        Role::FullBack => FULL_BACK_COLUMNS,
+        Role::Midfielder => MIDFIELDER_COLUMNS,
+    }
+}
+
+/// Not in the original: the table of the best of a role, with what his place does.
+fn role_rows(t: &Translator, world: &World, role: Role, list: &[&Candidate]) -> Vec<Vec<Cell>> {
+    list.iter()
+        .enumerate()
+        .map(|(i, c)| {
+            let p = world.player(c.player);
+            let mut row: Vec<Cell> = vec![Cell::from(i + 1), Cell::flagged(&p.name, p.country), c.age.into(), club_name(t, world, c).into(), c.games.into()];
+            let numbers: [i32; 3] = match role {
+                Role::CentreBack => [c.tackles, c.clean_sheets, c.goals],
+                Role::FullBack => [c.tackles, c.assists, c.clean_sheets],
+                Role::Midfielder => [c.goals, c.assists, c.tackles],
+            };
+            row.extend(numbers.map(Cell::from));
+            row.push(format::rating_two(t, c.rating).into());
+            row.push(whole(c.role_points).into());
+            row
         })
         .collect()
 }

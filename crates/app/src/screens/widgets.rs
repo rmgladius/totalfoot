@@ -2,6 +2,7 @@
 
 use brasfoot_i18n::{Translator, args};
 use brasfoot_model::ids::{ClubId, CompetitionId, MatchId};
+use brasfoot_model::player::StarLevel;
 use brasfoot_model::world::World;
 use eframe::egui;
 
@@ -25,11 +26,9 @@ pub fn paint_club_badge(ui: &egui::Ui, files: &GameFiles, world: &World, club: C
         crate::screens::crest_art::paint(ui, rect, design, &c.name);
         return true;
     }
-    let uri = files
-        .crest(ui.ctx(), &c.file_ref)
-        .or_else(|| (c.team_file_id < 0 && c.country >= 0).then(|| files.jar_image(ui.ctx(), &format!("aflags/{}.png", c.country))).flatten());
+    let uri = files.crest(ui.ctx(), &c.file_ref).or_else(|| (c.team_file_id < 0 && c.country >= 0).then(|| files.national_flag(ui.ctx(), c.country, rect.width())).flatten());
     if let Some(uri) = uri {
-        egui::Image::new(uri).paint_at(ui, rect);
+        egui::Image::new(uri).texture_options(crate::game_files::FLAG_TEXTURE).paint_at(ui, rect);
         true
     } else {
         false
@@ -53,14 +52,36 @@ pub fn crest(ui: &mut egui::Ui, files: &GameFiles, world: &World, club: ClubId, 
     crest_original(ui, files, world, club, size);
 }
 
+/// Whether [`crest`] has a picture for the club: its crest file, a designed crest or, for a
+/// national team, its country's flag.
+pub fn has_crest(ctx: &egui::Context, files: &GameFiles, world: &World, club: ClubId) -> bool {
+    let c = world.club(club);
+    files.crest(ctx, &c.file_ref).is_some() || designed_crest(world, club).is_some() || (c.team_file_id < 0 && c.country >= 0)
+}
+
 /// The crest from the game's files, whatever the club's owner chose.
 pub fn crest_original(ui: &mut egui::Ui, files: &GameFiles, world: &World, club: ClubId, size: f32) {
     let c = world.club(club);
-    let uri = files
-        .crest(ui.ctx(), &c.file_ref)
-        .or_else(|| (c.team_file_id < 0 && c.country >= 0).then(|| files.jar_image(ui.ctx(), &format!("aflags/{}.png", c.country))).flatten());
+    let uri = files.crest(ui.ctx(), &c.file_ref).or_else(|| (c.team_file_id < 0 && c.country >= 0).then(|| files.national_flag(ui.ctx(), c.country, size)).flatten());
+    // not in the original: a national team's World Cups, golden stars over its flag
+    let cups = if size >= 32.0 && c.team_file_id < 0 && c.country >= 0 { team_world_cups(world, club) } else { 0 };
+    if let Some(uri) = uri.clone().filter(|_| cups > 0) {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
+        let strip = (size * 0.22).round();
+        let star = (strip - 2.0).min(size / cups as f32);
+        let first = rect.center().x - star * (cups as f32 - 1.0) / 2.0;
+        for i in 0..cups {
+            let at = egui::pos2(first + star * i as f32, rect.top() + strip / 2.0);
+            paint_icon(ui.painter(), egui::Rect::from_center_size(at, egui::vec2(star, star)), crate::glyphs::STAR, theme::STAR);
+        }
+        let below = egui::Rect::from_min_max(egui::pos2(rect.left(), rect.top() + strip), rect.max);
+        let image = egui::Image::new(uri).texture_options(crate::game_files::FLAG_TEXTURE).fit_to_exact_size(below.size());
+        let shown = image.calc_size(below.size(), image.size());
+        image.paint_at(ui, egui::Rect::from_center_size(below.center(), shown));
+        return;
+    }
     if let Some(uri) = uri {
-        ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(size, size)));
+        ui.add(egui::Image::new(uri).texture_options(crate::game_files::FLAG_TEXTURE).fit_to_exact_size(egui::vec2(size, size)));
     } else {
         let (rect, _) = ui.allocate_exact_size(egui::vec2(size, size), egui::Sense::hover());
         ui.painter().circle_filled(rect.center(), size / 2.0, theme::PANEL_HIGH);
@@ -90,8 +111,8 @@ pub fn fit_text(painter: &egui::Painter, text: &str, font: egui::FontId, max_wid
 
 /// A country's flag from the game jar (`/aflags/{id}.png`).
 pub fn flag(ui: &mut egui::Ui, files: &GameFiles, id: i32, size: f32) {
-    if let Some(uri) = files.jar_image(ui.ctx(), &format!("aflags/{id}.png")) {
-        ui.add(egui::Image::new(uri).fit_to_exact_size(egui::vec2(size, size)));
+    if let Some(uri) = files.national_flag(ui.ctx(), id, size) {
+        ui.add(egui::Image::new(uri).texture_options(crate::game_files::FLAG_TEXTURE).fit_to_exact_size(egui::vec2(size, size)));
     } else {
         ui.add_space(size);
     }
@@ -126,6 +147,8 @@ pub fn competition_name(t: &Translator, world: &World, c: CompetitionId) -> Stri
         CompetitionKind::OceaniaNationsCup => "competition-kind-ofc-cup",
         CompetitionKind::NationsLeagueM | CompetitionKind::NationsLeagueN => "competition-kind-nations-league",
         CompetitionKind::Finalissima => "competition-kind-finalissima",
+        // not in the original, which shows nothing for a friendly
+        CompetitionKind::Friendly => "competition-kind-friendly",
         CompetitionKind::EuroQualifiers
         | CompetitionKind::SouthAmericanQualifiers
         | CompetitionKind::AfricanQualifiers
@@ -322,12 +345,9 @@ pub fn round_text(t: &Translator, world: &World, stage: brasfoot_model::ids::Sta
     round_text_at(t, world, stage, s.round, s.leg)
 }
 
-/// [`round_text`] for a given round and leg (a table's round from 1, a knockout's from 0).
-fn round_text_at(t: &Translator, world: &World, stage: brasfoot_model::ids::StageId, round: i32, leg: i32) -> String {
+/// The catalog key (`round-name-<key>`) of a knockout stage's round, from 0.
+pub fn knockout_round_key(world: &World, stage: brasfoot_model::ids::StageId, round: i32) -> &'static str {
     let s = world.stage(stage);
-    if s.class == brasfoot_model::saved::StageKind::League {
-        return t.text("round-league", Some(&args([("round", round.to_string())])));
-    }
     // the original writes ZG back from 7 to 6 here, a getter with a side effect; the screen only
     // reads, so it uses 6 without storing it
     let last = if s.last_round == 7 { 6 } else { s.last_round };
@@ -343,6 +363,16 @@ fn round_text_at(t: &Translator, world: &World, stage: brasfoot_model::ids::Stag
     if last == 1 && s.competition_kind == 4 && round == 1 {
         key = "preliminary-r2";
     }
+    key
+}
+
+/// [`round_text`] for a given round and leg (a table's round from 1, a knockout's from 0).
+fn round_text_at(t: &Translator, world: &World, stage: brasfoot_model::ids::StageId, round: i32, leg: i32) -> String {
+    let s = world.stage(stage);
+    if s.class == brasfoot_model::saved::StageKind::League {
+        return t.text("round-league", Some(&args([("round", round.to_string())])));
+    }
+    let key = knockout_round_key(world, stage, round);
     let name = t.text(&format!("round-name-{key}"), None);
     let two_legged = usize::try_from(round).ok().and_then(|r| s.rounds.get(r)).is_some_and(|r| r.two_legged);
     if two_legged { t.text("round-leg", Some(&args([("name", name), ("leg", leg.to_string())]))) } else { name }
@@ -467,7 +497,9 @@ pub fn menu_entry(ui: &mut egui::Ui, text: &str, enabled: bool, not_ported: &str
     if enabled {
         response.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
     } else {
-        response.on_hover_text(not_ported);
+        if !not_ported.is_empty() {
+            response.on_hover_text(not_ported);
+        }
         false
     }
 }
@@ -536,21 +568,67 @@ pub fn paint_icon(painter: &egui::Painter, rect: egui::Rect, glyph: &str, color:
     painter.text(rect.center(), egui::Align2::CENTER_CENTER, glyph, theme::icon_font(rect.height()), color);
 }
 
-/// Paints a player's star or world-class star in `rect` (using the jar icon or a glyph fallback).
-pub fn paint_star(ui: &egui::Ui, files: &GameFiles, rect: egui::Rect, star: bool, world_class: bool) {
-    let icon = if world_class {
-        Some("aicons/estrelared.png")
-    } else if star {
-        Some("aicons/estrela.png")
-    } else {
-        None
+/// Paints a player's star in `rect`: the jar's icons for the star and the world-class one (or a
+/// glyph without them), the game's own for the silver star.
+pub fn paint_star(ui: &egui::Ui, files: &GameFiles, rect: egui::Rect, level: StarLevel) {
+    let icon = match level {
+        StarLevel::None => return,
+        StarLevel::Silver => {
+            const URI: &str = "bytes://estrelaprata.png";
+            ui.ctx().include_bytes(URI, &include_bytes!("../../assets/estrelaprata.png")[..]);
+            egui::Image::new(URI).paint_at(ui, rect);
+            return;
+        }
+        StarLevel::Star => "aicons/estrela.png",
+        StarLevel::WorldClass => "aicons/estrelared.png",
     };
-    let Some(icon) = icon else { return };
     if let Some(uri) = files.jar_image(ui.ctx(), icon) {
         egui::Image::new(uri).paint_at(ui, rect);
     } else {
-        let color = if world_class { theme::BAD } else { theme::STAR };
-        paint_icon(ui.painter(), rect, crate::glyphs::STAR, color);
+        paint_icon(ui.painter(), rect, crate::glyphs::STAR, star_color(level));
+    }
+}
+
+/// Not in the original: the colors of a world champion's badge, by his titles (one to six or
+/// more).
+const WORLD_CUP_COLORS: [egui::Color32; 6] = [
+    egui::Color32::from_rgb(0xF2, 0xC1, 0x4E),
+    egui::Color32::from_rgb(0xF0, 0x8C, 0x2E),
+    egui::Color32::from_rgb(0xE5, 0x48, 0x4D),
+    egui::Color32::from_rgb(0xB3, 0x6B, 0xFF),
+    egui::Color32::from_rgb(0x38, 0xC6, 0xE0),
+    egui::Color32::from_rgb(0xF5, 0xF5, 0xF5),
+];
+
+/// Not in the original: how many World Cups a player won.
+pub fn world_cups(world: &World, p: brasfoot_model::ids::PlayerId) -> usize {
+    brasfoot_model::mods::world_cups_won(&world.mods, p)
+}
+
+/// Not in the original: a world champion's badge, a cup colored by his titles; nothing for
+/// the others.
+pub fn paint_world_cup(painter: &egui::Painter, rect: egui::Rect, count: usize) {
+    if count == 0 {
+        return;
+    }
+    let color = WORLD_CUP_COLORS[(count - 1).min(WORLD_CUP_COLORS.len() - 1)];
+    painter.text(rect.center() + egui::vec2(0.6, 0.8), egui::Align2::CENTER_CENTER, crate::glyphs::TROPHY, theme::icon_font(rect.height()), egui::Color32::from_black_alpha(160));
+    paint_icon(painter, rect, crate::glyphs::TROPHY, color);
+}
+
+/// Not in the original: the World Cups a national team won, from its trophies.
+pub fn team_world_cups(world: &World, club: ClubId) -> usize {
+    let Some(cup) = world.game.world_cup else { return 0 };
+    world.club(club).trophies.iter().filter(|t| t.competition == Some(cup)).count()
+}
+
+/// The color of a star: silver, gold or red.
+pub fn star_color(level: StarLevel) -> egui::Color32 {
+    match level {
+        StarLevel::WorldClass => theme::BAD,
+        StarLevel::Star => theme::STAR,
+        StarLevel::Silver => theme::SILVER,
+        StarLevel::None => egui::Color32::TRANSPARENT,
     }
 }
 

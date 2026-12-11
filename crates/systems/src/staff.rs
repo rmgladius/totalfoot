@@ -1,8 +1,9 @@
 // Port of bfmod.Comissao: the coaching staff the player hires (performance analyst, assistant
-// coach, fitness coach, levels 1 to 5). They don't touch the match engine; their levels decide
-// how deep the performance analysis goes (Desempenho) and whether the automatic tactics run.
-// Salaries are paid monthly under "Diversos". New candidates every month. The staff follows the
-// coach, not the club.
+// coach, fitness coach, levels 1 to 5; not in the original mod, the doctor, whose level speeds
+// up the recovery of energy, brasfoot_engine::energy). The others don't touch the match
+// engine; their levels decide how deep the performance analysis goes (Desempenho) and whether
+// the automatic tactics run. Salaries are paid monthly under "Diversos". New candidates every
+// month. The staff follows the coach, not the club.
 
 use brasfoot_model::ids::ClubId;
 use brasfoot_model::mods::{StaffMember, StaffRole};
@@ -48,11 +49,18 @@ impl Mod<'_> {
         staff_level(self.world, &self.sys.config, role)
     }
 
-    /// `Comissao.candidatos()`: three per role, drawn again each month.
+    /// `Comissao.candidatos()`: three per role, drawn again each month. Not in the original
+    /// mod: a save from before the doctor gets his candidates as soon as it opens the list,
+    /// while none is hired.
     pub fn staff_candidates(&mut self) -> Vec<StaffMember> {
         let month = self.today_date() / 100;
         if self.world.mods.staff.candidates.is_empty() || month != self.world.mods.staff.candidates_month {
             self.draw_candidates(month);
+        }
+        let staff = &self.world.mods.staff;
+        if staff.hired(StaffRole::Doctor).is_none() && !staff.candidates.iter().any(|c| c.role == StaffRole::Doctor) {
+            let doctors = self.draw_role(StaffRole::Doctor);
+            self.world.mods.staff.candidates.extend(doctors);
         }
         self.world.mods.staff.candidates.clone()
     }
@@ -102,28 +110,35 @@ impl Mod<'_> {
     /// `Comissao.gerarCandidatos(int)`: one of each tier per role (modest, middle and often
     /// top); better clubs see better professionals more often.
     fn draw_candidates(&mut self, month: i32) {
-        let reputation = my_club(self.world).map_or(2, |c| self.world.club(c).reputation);
-        let scale = 0.6 + 0.2 * reputation.clamp(0, 6) as f64;
         let mut candidates = Vec::new();
         for role in StaffRole::ALL {
-            for i in 0..3 {
-                let r = sorte!(self, "Comissao");
-                let name = (r.next_int_bounded(FIRST_NAMES) as u16, r.next_int_bounded(SURNAMES) as u16);
-                let base = match i {
-                    0 => 1,
-                    1 => 2 + r.next_int_bounded(2),
-                    _ => 3 + r.next_int_bounded(3),
-                };
-                let better = r.next_int_bounded(100) < 15 * (reputation - 2).max(0);
-                let level = (base + better as i32).clamp(1, MAX_LEVEL);
-                let salary = java_round(BASE_SALARY[level as usize] as f64 * scale * (0.85 + r.next_double() * 0.3) / 1000.0) * 1000;
-                let profile = r.next_int_bounded(PROFILES) as u16;
-                candidates.push(StaffMember { role, name, level, salary, profile, since: 0 });
-            }
+            candidates.extend(self.draw_role(role));
         }
         let staff = &mut self.world.mods.staff;
         staff.candidates_month = month;
         staff.candidates = candidates;
+    }
+
+    /// The three candidates of a role (`Comissao.gerarCandidatos`).
+    fn draw_role(&mut self, role: StaffRole) -> Vec<StaffMember> {
+        let reputation = my_club(self.world).map_or(2, |c| self.world.club(c).reputation);
+        let scale = 0.6 + 0.2 * reputation.clamp(0, 6) as f64;
+        let mut candidates = Vec::new();
+        for i in 0..3 {
+            let r = sorte!(self, "Comissao");
+            let name = (r.next_int_bounded(FIRST_NAMES) as u16, r.next_int_bounded(SURNAMES) as u16);
+            let base = match i {
+                0 => 1,
+                1 => 2 + r.next_int_bounded(2),
+                _ => 3 + r.next_int_bounded(3),
+            };
+            let better = r.next_int_bounded(100) < 15 * (reputation - 2).max(0);
+            let level = (base + better as i32).clamp(1, MAX_LEVEL);
+            let salary = java_round(BASE_SALARY[level as usize] as f64 * scale * (0.85 + r.next_double() * 0.3) / 1000.0) * 1000;
+            let profile = r.next_int_bounded(PROFILES) as u16;
+            candidates.push(StaffMember { role, name, level, salary, profile, since: 0 });
+        }
+        candidates
     }
 
     /// `Caixa.hoje()`: today as yyyymmdd.
