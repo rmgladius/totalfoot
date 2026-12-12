@@ -11,6 +11,7 @@ use eframe::egui::{self, Stroke};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
+use crate::screens::modkit::{self, SortKey};
 use crate::screens::{form, widgets};
 use crate::{format, glyphs, motion, theme};
 
@@ -38,9 +39,11 @@ impl RenewAllState {
     }
 }
 
-/// A row of the list: the player, his contract's end now and after, his salary now and after.
+/// A row of the list: the player, his overall, his contract's end now and after, his salary now
+/// and after.
 struct Row {
     player: PlayerId,
+    overall: i32,
     until: i64,
     new_until: i64,
     salary: i32,
@@ -54,7 +57,7 @@ const ROW: f32 = 28.0;
 pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     let mut renew = false;
-    motion::dialog(ctx, "renew-all", open, egui::vec2(820.0, 640.0), frame, |ui, open| {
+    motion::dialog(ctx, "renew-all", open, egui::vec2(900.0, 640.0), frame, |ui, open| {
         if widgets::dialog_title(ui, files, Some(glyphs::CONTRACT), &t.text("renew-all-title", None)) {
             *open = false;
         }
@@ -67,7 +70,9 @@ pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Conte
             .filter_map(|&p| {
                 let new_salary = contract::renewal_salary(world, p, state.duration)?;
                 let x = world.player(p);
-                Some(Row { player: p, until: x.contract_until, new_until: x.contract_until.max(today) + DURATIONS[state.duration] * DAY, salary: x.salary, new_salary })
+                // the squad's Overall: with the stars of his position
+                let overall = brasfoot_engine::tactics::best_value(world, p) + brasfoot_engine::stars::squad_bonus(world, p);
+                Some(Row { player: p, overall, until: x.contract_until, new_until: x.contract_until.max(today) + DURATIONS[state.duration] * DAY, salary: x.salary, new_salary })
             })
             .collect();
         ui.label(egui::RichText::new(t.text("renew-all-intro", None)).font(theme::regular(13.0)).color(theme::MUTED));
@@ -82,15 +87,25 @@ pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Conte
         });
         ui.add_space(10.0);
         let width = ui.available_width();
-        let share = |f: f32| TICK + (width - TICK) * f;
         let columns = [
-            (t.text("renew-all-header-player", None), 0.0),
-            (t.text("renew-all-header-until", None), 0.34),
-            (t.text("renew-all-header-salary", None), 0.67),
+            (t.text("renew-all-header-player", None), 0.29),
+            (t.text("squad-column-rating", None), 0.11),
+            (t.text("renew-all-header-until", None), 0.29),
+            (t.text("renew-all-header-salary", None), 0.31),
         ];
+        let widths = modkit::spread(&columns, width - TICK);
+        // where each column starts, from the row's left
+        let starts: Vec<f32> = widths.iter().scan(TICK, |x, w| {
+            let start = *x;
+            *x += w;
+            Some(start)
+        }).collect();
+        let keys: Vec<Vec<SortKey>> = rows
+            .iter()
+            .map(|r| vec![SortKey::Text(world.player(r.player).name.clone()), SortKey::Number(r.overall as f64), SortKey::Number(r.until as f64), SortKey::Number(r.salary as f64)])
+            .collect();
+        let (order, header) = modkit::sort_header_after(ui, "renew-all", TICK, &columns, &widths, &keys);
         let count = |skipped: &HashSet<PlayerId>| rows.iter().filter(|r| !skipped.contains(&r.player)).count();
-        let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-        ui.painter().rect_filled(header, 6.0, theme::HEADER);
         let tick = egui::Rect::from_center_size(egui::pos2(header.left() + TICK / 2.0, header.center().y), egui::vec2(18.0, 18.0));
         let every = ui.interact(tick.expand(4.0), ui.make_persistent_id("renew-all-every"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let all = !rows.is_empty() && count(&state.skipped) == rows.len();
@@ -101,12 +116,10 @@ pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Conte
         let ticked = count(&state.skipped);
         let shown = if ticked == 0 { Tick::Off } else if ticked == rows.len() { Tick::On } else { Tick::Some };
         tick_box(ui.painter(), tick, shown, every.hovered());
-        for (text, at) in &columns {
-            ui.painter().text(egui::pos2(header.left() + share(*at) + 8.0, header.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(12.0), crate::screens::modkit::GOLD);
-        }
         ui.add_space(2.0);
         egui::ScrollArea::vertical().id_salt("renew-all-list").max_height(ui.available_height() - 90.0).auto_shrink([false, false]).show(ui, |ui| {
-            for r in &rows {
+            for &i in &order {
+                let r = &rows[i];
                 let x = world.player(r.player);
                 let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
                 let row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
@@ -122,18 +135,20 @@ pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Conte
                 let tick = egui::Rect::from_center_size(egui::pos2(rect.left() + TICK / 2.0, rect.center().y), egui::vec2(18.0, 18.0));
                 tick_box(&painter, tick, if on { Tick::On } else { Tick::Off }, row.hovered());
                 let y = rect.center().y;
-                let left = rect.left() + share(0.0) + 8.0;
+                let left = rect.left() + starts[0] + 6.0;
                 widgets::paint_position_badge(&painter, t, egui::pos2(left + 10.0, y), x.position);
-                let name = egui::Rect::from_min_max(egui::pos2(left + 28.0, rect.top()), egui::pos2(rect.left() + share(0.34), rect.bottom()));
+                let name = egui::Rect::from_min_max(egui::pos2(left + 28.0, rect.top()), egui::pos2(rect.left() + starts[1] - 4.0, rect.bottom()));
                 painter.with_clip_rect(name).text(name.left_center(), egui::Align2::LEFT_CENTER, &x.name, theme::bold(13.0), if on { theme::TEXT } else { theme::MUTED });
                 let (main, new) = if on {
                     (theme::TEXT, if r.new_salary > r.salary { theme::WARN } else { theme::GOOD })
                 } else {
                     (theme::MUTED, theme::MUTED)
                 };
+                let overall = if on { theme::rating_color(r.overall) } else { theme::MUTED };
+                painter.text(egui::pos2(rect.left() + starts[1] + 6.0, y), egui::Align2::LEFT_CENTER, r.overall.to_string(), theme::bold(13.0), overall);
                 let dates = format!("{}  →  {}", format::date(t, clock, r.until), format::date(t, clock, r.new_until));
-                painter.text(egui::pos2(rect.left() + share(0.34) + 8.0, y), egui::Align2::LEFT_CENTER, dates, theme::regular(13.0), main);
-                let mut at = rect.left() + share(0.67) + 8.0;
+                painter.text(egui::pos2(rect.left() + starts[2] + 6.0, y), egui::Align2::LEFT_CENTER, dates, theme::regular(13.0), main);
+                let mut at = rect.left() + starts[3] + 6.0;
                 for (text, font, color) in [
                     (format::money(t, r.salary as i64), theme::regular(13.0), theme::MUTED),
                     ("→".to_string(), theme::regular(13.0), theme::MUTED),

@@ -374,12 +374,18 @@ fn compare_keys(a: &SortKey, b: &SortKey, descending: bool) -> std::cmp::Orderin
 /// and the sorting of [`table`]: a click sorts by the column, another turns it round. `keys` has a
 /// value per cell; returns the rows' indices in the order to draw them.
 pub fn sort_header(ui: &mut egui::Ui, id: &str, columns: &[(String, f32)], widths: &[f32], keys: &[Vec<SortKey>]) -> Vec<usize> {
-    let width: f32 = widths.iter().sum();
+    sort_header_after(ui, id, 0.0, columns, widths, keys).0
+}
+
+/// [`sort_header`] with `lead` points at its left that sort nothing (a tick box's column);
+/// also returns the title row's rect.
+pub fn sort_header_after(ui: &mut egui::Ui, id: &str, lead: f32, columns: &[(String, f32)], widths: &[f32], keys: &[Vec<SortKey>]) -> (Vec<usize>, egui::Rect) {
+    let width: f32 = lead + widths.iter().sum::<f32>();
     let (header, _) = ui.allocate_exact_size(vec2(width, 26.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
     let sort_id = egui::Id::unique((id, "table-sort"));
     let mut sort: Option<(usize, bool)> = ui.data(|d| d.get_temp(sort_id)).flatten();
-    let mut x = header.left();
+    let mut x = header.left() + lead;
     for (j, ((title, _), w)) in columns.iter().zip(widths).enumerate() {
         let cell = egui::Rect::from_min_size(pos2(x, header.top()), vec2(*w, header.height()));
         x += w;
@@ -410,7 +416,7 @@ pub fn sort_header(ui: &mut egui::Ui, id: &str, columns: &[(String, f32)], width
             _ => std::cmp::Ordering::Equal,
         });
     }
-    order
+    (order, header)
 }
 
 /// Widths spread over `width` in the proportions of the original's.
