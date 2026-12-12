@@ -141,6 +141,7 @@ impl Career {
         world.relink_transfers();
         // not in the original: what the title and prize messages of an older save left out
         brasfoot_simulation::titles::detail_old_messages(&mut world);
+        world.clean_names();
         #[cfg(not(target_arch = "wasm32"))]
         let migrated_mods = if world.mods == brasfoot_model::mods::ModState::default()
             && let Some(ref s22) = meta.imported_from

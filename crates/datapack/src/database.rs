@@ -120,7 +120,7 @@ pub fn to_templates(content: &Content) -> (Vec<TeamTemplate>, Vec<LeagueConfig>,
                 name: data.name.clone(),
                 stadium: data.stadium.name.clone(),
                 capacity: data.stadium.capacity,
-                coach: data.coach.name.clone(),
+                coach: brasfoot_model::world::clean_name(&data.coach.name).to_owned(),
                 coach_country: country(&data.coach.country),
                 players: players(&club.squad),
                 youth: players(&club.youth),
@@ -184,7 +184,7 @@ pub fn to_templates(content: &Content) -> (Vec<TeamTemplate>, Vec<LeagueConfig>,
 
 fn player_template(p: &PlayerRow) -> PlayerTemplate {
     PlayerTemplate {
-        name: p.name.clone(),
+        name: brasfoot_model::world::clean_name(&p.name).to_owned(),
         star: p.star,
         country: codes::country_id(&p.country).unwrap_or(-1),
         age: p.age,

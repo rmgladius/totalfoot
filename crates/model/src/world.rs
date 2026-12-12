@@ -55,7 +55,40 @@ arena_access!(
     state_league, state_league_mut, state_leagues, StateLeagueId, StateLeague;
 );
 
+/// Not in the original: a name the database brought with the wiki's markup after it ("Zé Luiz
+/// [[Ficheiro:Farm-Fresh award star silver 2.png"), cut down to the name.
+pub fn clean_name(name: &str) -> &str {
+    let end = ["[[", "{{", "<ref", "<br"].iter().filter_map(|m| name.find(m)).min().unwrap_or(name.len());
+    name[..end].trim_end()
+}
+
 impl World {
+    /// Not in the original: [`clean_name`] on the names of a save made before the database was
+    /// fixed, players and coaches and the copies the history keeps. True when one changed.
+    pub fn clean_names(&mut self) -> bool {
+        fn clean(name: &mut String) -> bool {
+            let kept = clean_name(name).len();
+            let changed = kept != name.len();
+            name.truncate(kept);
+            changed
+        }
+        let mut changed = false;
+        let awards = &mut self.mods.awards;
+        let names = self.players.iter_mut().map(|p| &mut p.name)
+            .chain(self.coaches.iter_mut().map(|c| &mut c.name))
+            .chain(self.game.retired_idols.iter_mut().map(|i| &mut i.name))
+            .chain(awards.awards.iter_mut().map(|a| &mut a.name))
+            .chain(awards.careers.iter_mut().map(|c| &mut c.name))
+            .chain(awards.records.iter_mut().map(|r| &mut r.name))
+            .chain(awards.idols.iter_mut().map(|i| &mut i.name))
+            .chain(self.mods.gems.iter_mut().map(|g| &mut g.name))
+            .chain(self.mods.youth_league.stats.iter_mut().map(|s| &mut s.name));
+        for name in names {
+            changed |= clean(name);
+        }
+        changed
+    }
+
     /// `c.a.SR.bb()`: the date of the current calendar day (epoch millis).
     pub fn today_millis(&self) -> i64 {
         self.game.days.get(self.game.day.max(0) as usize).map(|d| d.date).unwrap_or(0)
@@ -169,3 +202,15 @@ impl World {
     }
 }
 
+
+#[cfg(test)]
+mod clean_name_tests {
+    use super::clean_name;
+
+    #[test]
+    fn the_wiki_markup_goes() {
+        assert_eq!(clean_name("Zé Luiz [[Ficheiro:Farm-Fresh award star silver 2.png"), "Zé Luiz");
+        assert_eq!(clean_name("Thyerry {{bandeira|BRA}}"), "Thyerry");
+        assert_eq!(clean_name("Léo Renz"), "Léo Renz");
+    }
+}
