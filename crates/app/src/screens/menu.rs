@@ -71,11 +71,18 @@ fn backdrop(p: &Painter, rect: Rect) {
 }
 
 /// The app's name with its mark, centered.
+/// TotalFoot's logo `height` points tall, in its own proportions (776 x 192). The picture is
+/// much bigger than it is shown: mipmaps keep its edges smooth when it is made small.
+pub fn logo(ui: &mut egui::Ui, height: f32) -> egui::Response {
+    let size = vec2((height * 776.0 / 192.0).round(), height);
+    let image = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).texture_options(crate::game_files::FLAG_TEXTURE).fit_to_exact_size(size);
+    ui.add(image)
+}
+
 pub fn brand(ui: &mut egui::Ui, t: &Translator, subtitle: Option<&str>) {
     ui.vertical_centered(|ui| {
         // TotalFoot's logo (assets/logo.png, tools/icon/icon.py): the shield and the name
-        let logo = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).fit_to_exact_size(vec2(258.0, 64.0));
-        ui.add(logo).on_hover_text(t.text("app-title", None));
+        logo(ui, 64.0).on_hover_text(t.text("app-title", None));
         if let Some(s) = subtitle {
             ui.add_space(2.0);
             ui.label(egui::RichText::new(s).font(theme::regular(13.0)).color(theme::MUTED));

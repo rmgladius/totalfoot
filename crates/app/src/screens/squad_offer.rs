@@ -122,6 +122,14 @@ fn player_sheet(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &br
                     ui.label(egui::RichText::new(age).font(theme::regular(12.0)).color(theme::MUTED));
                     let (role, color) = if brasfoot_engine::tactics::is_starter(world, p) { (t.text("squad-offer-starter", None), theme::GOOD) } else { (t.text("squad-offer-reserve", None), theme::MUTED) };
                     chip(ui, &role, color);
+                    // not in the original: a kid of the club's own academy, and one still of youth age
+                    let own = x.club.map(|c| world.club(c).id);
+                    if world.mods.academy_graduates.iter().any(|g| g.player == p && Some(g.club) == own) {
+                        chip(ui, &t.text("squad-offer-graduate", None), crate::screens::modkit::GOLD);
+                    }
+                    if x.age < 20 {
+                        chip(ui, &t.text("squad-offer-under-20", None), theme::TEXT_BLUE);
+                    }
                 });
             });
         });

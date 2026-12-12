@@ -736,8 +736,7 @@ impl CareerScreen {
         ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
         ui.add_space(14.0);
         ui.vertical_centered(|ui| {
-            let logo = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).fit_to_exact_size(egui::vec2(148.0, 37.0));
-            ui.add(logo);
+            crate::screens::menu::logo(ui, 38.0);
             ui.add_space(8.0);
             let today = format::date(t, &self.career.runtime.clock, self.career.world.today_millis());
             ui.label(egui::RichText::new(today).font(theme::bold(13.0)).color(egui::Color32::WHITE));
