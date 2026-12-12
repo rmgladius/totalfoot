@@ -111,63 +111,77 @@ pub struct CodesState {
 
 pub fn window(s: &mut CareerScreen, state: &mut CodesState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
-    motion::dialog(ctx, "codes", open, egui::vec2(460.0, 240.0), frame, |ui, open| {
+    motion::dialog(ctx, "codes", open, egui::vec2(460.0, 240.0), frame, |ui, open| page(s, state, ui, t, files, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn page(s: &mut CareerScreen, state: &mut CodesState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
+    // as a tab, the cash right under the code, not at the foot of a big window
+    let tab = open.is_none();
+    if let Some(open) = open {
         if widgets::dialog_title(ui, files, Some(glyphs::KEY), &t.text("codes-title", None)) {
             *open = false;
         }
-        let club = s.career.human_club();
-        let national = s.career.human_national_team().map(|(_, team)| team);
-        if club.is_none() && national.is_none() {
-            form::feedback(ui, &t.text("codes-no-club", None), true);
-            return;
+    }
+    let club = s.career.human_club();
+    let national = s.career.human_national_team().map(|(_, team)| team);
+    if club.is_none() && national.is_none() {
+        form::feedback(ui, &t.text("codes-no-club", None), true);
+        return;
+    }
+    ui.label(egui::RichText::new(t.text("codes-intro", None)).font(theme::regular(13.0)).color(theme::MUTED));
+    ui.add_space(10.0);
+    let mut activate = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 8.0;
+        let edit = egui::TextEdit::singleline(&mut state.text)
+            .id_salt("codes-text")
+            .hint_text(t.text("codes-placeholder", None))
+            .font(theme::bold(15.0))
+            .char_limit(32)
+            .desired_width(ui.available_width() - 130.0)
+            // as tall as the button beside it
+            .margin(egui::vec2(10.0, 7.0));
+        let response = ui.add(edit);
+        if !state.focused {
+            response.request_focus();
+            state.focused = true;
         }
-        ui.label(egui::RichText::new(t.text("codes-intro", None)).font(theme::regular(13.0)).color(theme::MUTED));
-        ui.add_space(10.0);
-        let mut activate = false;
-        ui.horizontal(|ui| {
-            ui.spacing_mut().item_spacing.x = 8.0;
-            let edit = egui::TextEdit::singleline(&mut state.text)
-                .id_salt("codes-text")
-                .hint_text(t.text("codes-placeholder", None))
-                .font(theme::bold(15.0))
-                .char_limit(32)
-                .desired_width(ui.available_width() - 130.0)
-                // as tall as the button beside it
-                .margin(egui::vec2(10.0, 7.0));
-            let response = ui.add(edit);
-            if !state.focused {
-                response.request_focus();
-                state.focused = true;
-            }
-            if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
-                activate = true;
-                response.request_focus();
-            }
-            if controls::button(ui, &t.text("codes-activate", None), controls::Kind::Primary, !state.text.trim().is_empty()).clicked() {
-                activate = true;
-            }
-        });
-        if activate && !state.text.trim().is_empty() {
-            state.feedback = Some(match parse(&state.text) {
-                Some(code) => {
-                    let outcome = apply(&mut s.career.world, club, national, code);
-                    (message(t, &s.career.world, club, national.is_some(), outcome), outcome == Outcome::NeedsClub)
-                }
-                None => (t.text("codes-invalid", None), true),
-            });
-            state.text.clear();
+        if response.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)) {
+            activate = true;
+            response.request_focus();
         }
-        ui.add_space(10.0);
-        if let Some((text, problem)) = &state.feedback {
-            let color = if *problem { theme::TEXT_RED } else { theme::TEXT_GREEN };
-            ui.add(egui::Label::new(egui::RichText::new(text).font(theme::bold(13.0)).color(color)).wrap());
+        if controls::button(ui, &t.text("codes-activate", None), controls::Kind::Primary, !state.text.trim().is_empty()).clicked() {
+            activate = true;
         }
-        let Some(club) = club else { return };
-        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-            let cash = format::money(t, s.career.world.club(club).cash);
-            ui.label(egui::RichText::new(t.text("codes-cash", Some(&args([("club", s.career.world.club(club).name.clone()), ("cash", cash)])))).font(theme::regular(12.0)).color(theme::MUTED));
-        });
     });
+    if activate && !state.text.trim().is_empty() {
+        state.feedback = Some(match parse(&state.text) {
+            Some(code) => {
+                let outcome = apply(&mut s.career.world, club, national, code);
+                (message(t, &s.career.world, club, national.is_some(), outcome), outcome == Outcome::NeedsClub)
+            }
+            None => (t.text("codes-invalid", None), true),
+        });
+        state.text.clear();
+    }
+    ui.add_space(10.0);
+    if let Some((text, problem)) = &state.feedback {
+        let color = if *problem { theme::TEXT_RED } else { theme::TEXT_GREEN };
+        ui.add(egui::Label::new(egui::RichText::new(text).font(theme::bold(13.0)).color(color)).wrap());
+    }
+    let Some(club) = club else { return };
+    let cash = format::money(t, s.career.world.club(club).cash);
+    let line = egui::RichText::new(t.text("codes-cash", Some(&args([("club", s.career.world.club(club).name.clone()), ("cash", cash)])))).font(theme::regular(12.0)).color(theme::MUTED);
+    if tab {
+        ui.add_space(6.0);
+        ui.label(line);
+    } else {
+        ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
+            ui.label(line);
+        });
+    }
 }
 
 fn message(t: &Translator, world: &World, club: Option<ClubId>, national: bool, outcome: Outcome) -> String {

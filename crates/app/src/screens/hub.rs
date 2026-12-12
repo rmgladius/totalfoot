@@ -1,13 +1,14 @@
-//! Not in the original: the sidebar's Técnicos and História open one window each, their screens
-//! as tabs (the original opens a menu there, each entry its own window). Each tab is the same
-//! screen as its window (`page`), without its own title.
+//! Not in the original: the sidebar's Técnicos, História and Opções open one window each, their
+//! screens as tabs (the original opens a menu there, each entry its own window). Each tab is the
+//! same screen as its window (`page`), without its own title; Opções keeps its two actions,
+//! saving and going back to the start screen, at the window's foot.
 
 use brasfoot_i18n::Translator;
 use eframe::egui::{self, Stroke};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
-use crate::screens::{champions, club_ranking, coaches, controls, head_to_head, history, leaders, team_of_round, trophies, widgets};
+use crate::screens::{champions, club_ranking, codes, coaches, controls, head_to_head, history, leaders, menu, modkit, preferences, team_of_round, trophies, widgets};
 use crate::{glyphs, motion, theme};
 
 /// The window's size; on a smaller screen it shrinks.
@@ -18,6 +19,16 @@ const SIZE: egui::Vec2 = egui::vec2(1080.0, 700.0);
 pub enum Hub {
     Coaches,
     History,
+    Options,
+}
+
+/// What Opções asks of the career screen.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Action {
+    Save,
+    CloseCareer,
+    /// An update is installed: the game restarts, saved first.
+    Restart,
 }
 
 /// A tab: one of the menu's screens.
@@ -36,6 +47,10 @@ pub enum Page {
     TeamOfYear,
     Transfers,
     HeadToHead,
+    Preferences,
+    PatchNotes,
+    Codes,
+    Updates,
 }
 
 /// The tab shown and each screen's own state, made when its tab first opens.
@@ -51,14 +66,19 @@ pub struct HubState {
     team_of_round: Option<team_of_round::TeamOfRoundState>,
     team_of_year: Option<team_of_round::TeamOfRoundState>,
     head_to_head: Option<head_to_head::HeadToHeadState>,
+    codes: codes::CodesState,
 }
 
 impl HubState {
-    /// The window on its first tab: the coaches' ranking, or the champions.
+    /// The window on its first tab: the coaches' ranking, the champions or the preferences.
     pub fn new(hub: Hub) -> Self {
         HubState {
             hub,
-            page: if hub == Hub::Coaches { Page::CoachRanking } else { Page::Champions },
+            page: match hub {
+                Hub::Coaches => Page::CoachRanking,
+                Hub::History => Page::Champions,
+                Hub::Options => Page::Preferences,
+            },
             coaches: None,
             champions: None,
             club_ranking: None,
@@ -68,6 +88,7 @@ impl HubState {
             team_of_round: None,
             team_of_year: None,
             head_to_head: None,
+            codes: Default::default(),
         }
     }
 }
@@ -96,6 +117,17 @@ fn pages(s: &CareerScreen, hub: Hub) -> Vec<Page> {
             list.extend([Page::TeamOfRound, Page::TeamOfYear, Page::Transfers, Page::HeadToHead]);
             list
         }
+        Hub::Options => {
+            let mut list = vec![Page::Preferences, Page::PatchNotes];
+            // the codes only with a club or a national team
+            if s.career.human_club().is_some() || s.career.human_national_team().is_some() {
+                list.push(Page::Codes);
+            }
+            if cfg!(not(target_arch = "wasm32")) {
+                list.push(Page::Updates);
+            }
+            list
+        }
     }
 }
 
@@ -114,10 +146,15 @@ fn tab_key(page: Page) -> &'static str {
         Page::TeamOfYear => "hub-tab-team-of-year",
         Page::Transfers => "hub-tab-transfers",
         Page::HeadToHead => "hub-tab-head-to-head",
+        Page::Preferences => "options-preferences",
+        Page::PatchNotes => "preferences-tab-notes",
+        Page::Codes => "options-codes",
+        Page::Updates => "hub-tab-updates",
     }
 }
 
-pub fn window(s: &mut CareerScreen, state: &mut HubState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
+pub fn window(s: &mut CareerScreen, state: &mut HubState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) -> Option<Action> {
+    let mut action = None;
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     let list = pages(s, state.hub);
     if !list.contains(&state.page) {
@@ -126,6 +163,7 @@ pub fn window(s: &mut CareerScreen, state: &mut HubState, ctx: &egui::Context, t
     let (id, title, icon) = match state.hub {
         Hub::Coaches => ("hub-coaches", "toolbar-coaches", glyphs::COACHES),
         Hub::History => ("hub-history", "toolbar-history", glyphs::HISTORY),
+        Hub::Options => ("hub-options", "toolbar-options", glyphs::OPTIONS),
     };
     motion::dialog(ctx, id, open, SIZE, frame, |ui, open| {
         if widgets::dialog_title(ui, files, Some(icon), &t.text(title, None)) {
@@ -137,12 +175,34 @@ pub fn window(s: &mut CareerScreen, state: &mut HubState, ctx: &egui::Context, t
             state.page = list[i];
         }
         ui.add_space(12.0);
-        page(s, state, ui, t, files);
+        if state.hub != Hub::Options {
+            page(s, state, ui, t, files);
+            return;
+        }
+        // Opções: the page over its two actions
+        let area = modkit::rest(ui, 44.0);
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area).layout(egui::Layout::top_down(egui::Align::Min)));
+        if page(s, state, &mut child, t, files) {
+            action = Some(Action::Restart);
+        }
+        ui.add_space(10.0);
+        menu::bar(ui, 34.0, |ui| {
+            if controls::button(ui, &t.text("options-close-career", None), controls::Kind::Secondary, true).clicked() {
+                action = Some(Action::CloseCareer);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                let saving = s.career.saving();
+                if controls::button(ui, &t.text("options-save", None), controls::Kind::Primary, !saving).clicked() && !saving {
+                    action = Some(Action::Save);
+                }
+            });
+        });
     });
+    action
 }
 
-/// The tab's screen in the rest of the window.
-fn page(s: &mut CareerScreen, state: &mut HubState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
+/// The tab's screen in the rest of the window. True when the updates' tab asks to restart.
+fn page(s: &mut CareerScreen, state: &mut HubState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> bool {
     let club = s.club;
     match state.page {
         Page::CoachRanking => coaches::page(s, &mut state.coaches, ui, t, files, None),
@@ -188,7 +248,19 @@ fn page(s: &mut CareerScreen, state: &mut HubState, ui: &mut egui::Ui, t: &Trans
             let st = state.head_to_head.get_or_insert_with(|| s.head_to_head_state());
             centered(ui, 820.0, |ui| head_to_head::page(s, st, ui, t, files, None));
         }
+        Page::Preferences => preferences::options_page(s, ui, t, files),
+        Page::PatchNotes => preferences::patch_notes(ui, t),
+        Page::Codes => centered(ui, 560.0, |ui| codes::page(s, &mut state.codes, ui, t, files, None)),
+        Page::Updates => {
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let mut restart = false;
+                centered(ui, 820.0, |ui| restart = crate::screens::updates::page(ui, t, None));
+                return restart;
+            }
+        }
     }
+    false
 }
 
 /// A screen made for a narrower window, in the middle of this one.

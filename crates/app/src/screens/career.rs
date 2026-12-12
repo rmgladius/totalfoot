@@ -241,7 +241,7 @@ impl CareerScreen {
         egui::Panel::left("sidebar").resizable(false).exact_size(SIDEBAR).show_separator_line(false).frame(egui::Frame::new().fill(theme::HEADER)).show(ui, |ui| {
             let rect = ui.max_rect();
             ui.painter().line_segment([rect.right_top(), rect.right_bottom()], egui::Stroke::new(1.0, theme::BORDER));
-            navigation = self.sidebar(ui, t, files);
+            self.sidebar(ui, t, files);
         });
         if let Some(outcome) = self.career.finished_save() {
             match &mut self.save_toast {
@@ -562,9 +562,24 @@ impl CareerScreen {
         }
         if let Some(mut state) = self.hub.take() {
             let mut open = true;
-            super::hub::window(self, &mut state, &ctx, t, files, &mut open);
+            let action = super::hub::window(self, &mut state, &ctx, t, files, &mut open);
             if open {
                 self.hub = Some(state);
+            }
+            match action {
+                Some(super::hub::Action::Save) => {
+                    if !self.career.saving() {
+                        self.save_toast = Some(super::save_toast::SaveToast::started(&ctx, self.career.save_in_background()));
+                    }
+                }
+                Some(super::hub::Action::CloseCareer) => navigation = Navigation::CloseCareer,
+                // the restart of an update: the career is saved first
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(super::hub::Action::Restart) => match self.career.save(None) {
+                    Ok(()) => crate::updater::restart(&ctx),
+                    Err(e) => self.save_toast = Some(super::save_toast::SaveToast::started(&ctx, Err(e))),
+                },
+                _ => {}
             }
         }
         let mut open = self.trophies_open;
@@ -741,8 +756,7 @@ impl CareerScreen {
     /// The toolbar in the mod's order: the club, the football world, the newspaper, the game.
     /// Not in the original: the screens on a bar down the left (`a.eg`'s toolbar, `BarraPrincipal`,
     /// grouped): the club's, the competitions' and the football world's, the date on top.
-    fn sidebar(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Navigation {
-        let mut navigation = Navigation::Stay;
+    fn sidebar(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
         let config = self.career.systems.config.clone();
         let has_club = self.career.human_club().is_some();
         let mine = self.career.human_club();
@@ -856,39 +870,12 @@ impl CareerScreen {
             let rect = ui.available_rect_before_wrap();
             ui.painter().line_segment([egui::pos2(rect.left() + 14.0, rect.top()), egui::pos2(rect.right() - 14.0, rect.top())], egui::Stroke::new(1.0, theme::BORDER));
             ui.add_space(6.0);
-            let options = tool_button(ui, t, files, "toolbar-options", glyphs::OPTIONS, true, "");
-            egui::Popup::menu(&options).align(egui::RectAlign::RIGHT_END).show(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                // eg.Hy: Preferências (F3)
-                if widgets::menu_entry(ui, &t.text("options-preferences", None), true, "") {
-                    self.preferences_open = true;
-                    ui.close();
-                }
-                widgets::menu_separator(ui);
-                // Not in the original: the codes window
-                if widgets::menu_entry(ui, &t.text("options-codes", None), has_club || national.is_some(), &t.text("codes-no-club", None)) {
-                    self.codes = Some(Default::default());
-                    ui.close();
-                }
-                widgets::menu_separator(ui);
-                if widgets::menu_entry(ui, &t.text("options-save", None), true, "") {
-                    if !self.career.saving() {
-                        self.save_toast = Some(super::save_toast::SaveToast::started(ui.ctx(), self.career.save_in_background()));
-                    }
-                    ui.close();
-                }
-                #[cfg(not(target_arch = "wasm32"))]
-                if widgets::menu_entry(ui, &t.text("options-updates", None), true, "") {
-                    self.updates_open = true;
-                    ui.close();
-                }
-                widgets::menu_separator(ui);
-                if widgets::menu_entry(ui, &t.text("options-close-career", None), true, "") {
-                    navigation = Navigation::CloseCareer;
-                }
-            });
+            // not in the original: one window with Preferências, Notas de versão, Códigos and
+            // Atualizações as tabs, saving and going back to the start screen at its foot
+            if tool_button(ui, t, files, "toolbar-options", glyphs::OPTIONS, true, "").clicked() {
+                self.hub = Some(super::hub::HubState::new(super::hub::Hub::Options));
+            }
         });
-        navigation
     }
 
 

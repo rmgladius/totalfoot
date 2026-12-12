@@ -75,19 +75,24 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
             patch_notes(ui, t);
             return;
         }
-        let world = &mut s.career.world;
-        // not in the original: a window shorter than the options scrolls them
-        egui::ScrollArea::vertical().id_salt("pref-body").auto_shrink([false, false]).show(ui, |ui| {
-            ui.columns(2, |cols| {
-                game_options(&mut cols[0], t, world);
-                shown_options(&mut cols[1], t, files, world);
-            });
+        options_page(s, ui, t, files);
+    });
+}
+
+/// Not in the original: the options in `ui`, in the window or as a tab of Opções (`hub`).
+pub fn options_page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
+    let world = &mut s.career.world;
+    // not in the original: a window shorter than the options scrolls them
+    egui::ScrollArea::vertical().id_salt("pref-body").auto_shrink([false, false]).show(ui, |ui| {
+        ui.columns(2, |cols| {
+            game_options(&mut cols[0], t, world);
+            shown_options(&mut cols[1], t, files, world);
         });
     });
 }
 
 /// The notes of every version this build knows, the installed one marked.
-fn patch_notes(ui: &mut egui::Ui, t: &Translator) {
+pub fn patch_notes(ui: &mut egui::Ui, t: &Translator) {
     let installed = env!("CARGO_PKG_VERSION");
     egui::ScrollArea::vertical().id_salt("patch-notes").auto_shrink([false, false]).show(ui, |ui| {
         for (version, date, key) in PATCH_NOTES {

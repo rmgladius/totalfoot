@@ -751,6 +751,7 @@ hub-tab-team-of-round = Time da rodada
 hub-tab-team-of-year = Time do ano
 hub-tab-transfers = Transferências
 hub-tab-head-to-head = Confrontos
+hub-tab-updates = Atualizações
 
 # A.er(): the events of a match
 event-goal = { $player } { $minute }'
