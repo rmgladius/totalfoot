@@ -166,12 +166,14 @@ pub fn card() -> egui::Frame {
 
 /// A card header: the game's black strip with bold text (`a.ay` statistics cards).
 pub fn header_strip(ui: &mut egui::Ui, text: &str, columns: &[&str]) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-    ui.painter().text(rect.left_center() + egui::vec2(6.0, 0.0), egui::Align2::LEFT_CENTER, text, bold(12.0), TEXT);
+    // not in the original's black: the header of every other table, its titles in gold
+    let gold = Color32::from_rgb(232, 190, 80);
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 28.0), egui::Sense::hover());
+    ui.painter().rect_filled(rect, 6.0, HEADER);
+    ui.painter().text(rect.left_center() + egui::vec2(8.0, 0.0), egui::Align2::LEFT_CENTER, text, bold(12.0), gold);
     let mut x = rect.right() - 6.0;
     for c in columns.iter().rev() {
-        ui.painter().text(egui::pos2(x - 12.0, rect.center().y), egui::Align2::CENTER_CENTER, *c, bold(12.0), TEXT);
+        ui.painter().text(egui::pos2(x - 12.0, rect.center().y), egui::Align2::CENTER_CENTER, *c, bold(12.0), gold);
         x -= 36.0;
     }
 }

@@ -267,6 +267,8 @@ pub fn bar<R>(ui: &mut egui::Ui, height: f32, add_contents: impl FnOnce(&mut egu
     let width = ui.available_width();
     ui.allocate_ui_with_layout(vec2(width, height), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         ui.set_min_size(vec2(width, height));
+        // egui's own widgets (lists, fields) as tall as the drawn tabs, so the row shares a center
+        ui.spacing_mut().interact_size.y = (height - 4.0).clamp(20.0, 28.0);
         add_contents(ui)
     })
     .inner

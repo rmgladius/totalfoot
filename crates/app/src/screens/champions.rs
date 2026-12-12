@@ -10,6 +10,7 @@ use eframe::egui::{self, Stroke};
 use crate::game_files::GameFiles;
 use crate::glyphs;
 use crate::screens::career::CareerScreen;
+use crate::screens::modkit;
 use crate::screens::widgets;
 use crate::{motion, theme, view};
 
@@ -54,28 +55,36 @@ fn table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, c:
         }
     }
     let width = ui.available_width();
-    let columns = [("champions-column-year", 0.08), ("champions-column-champion", 0.22), ("champions-column-runner-up", 0.22), ("champions-column-top-scorer", 0.28), ("champions-column-coach", 0.20)];
+    let columns: Vec<(String, f32)> = [("champions-column-year", 0.08), ("champions-column-champion", 0.22), ("champions-column-runner-up", 0.22), ("champions-column-top-scorer", 0.28), ("champions-column-coach", 0.20)].iter().map(|(k, w)| (t.text(k, None), *w)).collect();
     let widths: Vec<f32> = columns.iter().map(|c| width * c.1).collect();
-    let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-    ui.painter().rect_filled(header, 6.0, theme::HEADER);
-    let mut x = header.left();
-    for ((key, _), w) in columns.iter().zip(&widths) {
-        ui.painter().text(egui::pos2(x + 8.0, header.center().y), egui::Align2::LEFT_CENTER, t.text(key, None), theme::bold(11.0), theme::MUTED);
-        x += w;
-    }
+    let base_year = world.game.start_year - 1;
+    // not in the original: the titles sort the editions
+    let club_name = |id: i32| world.club_by_game_id(id).map(|c| world.club(c).name.clone()).unwrap_or_default();
+    let keys: Vec<Vec<modkit::SortKey>> = editions
+        .iter()
+        .map(|e| {
+            vec![
+                modkit::SortKey::Number((e.season + base_year) as f64),
+                modkit::sort_key(&club_name(e.champion)),
+                modkit::sort_key(&club_name(e.runner_up)),
+                e.top_scorer_name.as_ref().map_or(modkit::SortKey::Missing, |n| modkit::sort_key(n)),
+                modkit::sort_key(&world.coach_by_game_id(e.champion_coach).map(|c| world.coach(c).name.clone()).unwrap_or_default()),
+            ]
+        })
+        .collect();
+    let order = modkit::sort_header(ui, "champions", &columns, &widths, &keys);
     ui.add_space(2.0);
     if editions.is_empty() {
-        ui.add_space(20.0);
-        ui.vertical_centered(|ui| ui.label(egui::RichText::new(t.text("champions-empty", None)).color(theme::MUTED)));
+        modkit::empty_note(ui, &t.text("champions-empty", None));
         return;
     }
-    let base_year = world.game.start_year - 1;
     ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().id_salt("champions-rows").auto_shrink([false, false]).show_rows(ui, 28.0, editions.len(), |ui, range| {
-        for i in range {
+        for k in range {
+            let i = order[k];
             let e = editions[i];
             let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 28.0), egui::Sense::hover());
-            if i % 2 == 1 {
+            if k % 2 == 1 {
                 ui.painter().rect_filled(rect, 4.0, theme::ROW_ALT);
             }
             let mut x = rect.left();

@@ -76,9 +76,12 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
             return;
         }
         let world = &mut s.career.world;
-        ui.columns(2, |cols| {
-            game_options(&mut cols[0], t, world);
-            shown_options(&mut cols[1], t, files, world);
+        // not in the original: a window shorter than the options scrolls them
+        egui::ScrollArea::vertical().id_salt("pref-body").auto_shrink([false, false]).show(ui, |ui| {
+            ui.columns(2, |cols| {
+                game_options(&mut cols[0], t, world);
+                shown_options(&mut cols[1], t, files, world);
+            });
         });
     });
 }

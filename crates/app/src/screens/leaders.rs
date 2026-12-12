@@ -9,6 +9,7 @@ use eframe::egui::{self, Stroke};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
+use crate::screens::modkit;
 use crate::screens::new_game::country_name;
 use crate::screens::widgets;
 use crate::{motion, theme, view};
@@ -103,10 +104,11 @@ pub fn window(s: &mut CareerScreen, state: &mut LeadersState, ctx: &egui::Contex
     let world = &s.career.world;
     motion::dialog(ctx, "leaders", open, egui::vec2(760.0, 640.0), frame, |ui, open| {
         let title = if state.board == Board::Scorers { "top-scorers-title" } else { "assists-title" };
-        if widgets::dialog_title(ui, files, None, &t.text(title, None)) {
+        let icon = if state.board == Board::Scorers { crate::glyphs::SOCCER_BALL } else { crate::glyphs::RUNNER };
+        if widgets::dialog_title(ui, files, Some(icon), &t.text(title, None)) {
             *open = false;
         }
-        ui.horizontal(|ui| match state.board {
+        crate::screens::menu::bar(ui, 32.0, |ui| match state.board {
             Board::Scorers => {
                 let shown = state.competition.map(|c| widgets::competition_name(t, world, c)).unwrap_or_else(|| t.text("top-scorers-button-all-time", None));
                 let choices = view::competitions(world);
@@ -145,26 +147,28 @@ fn table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, li
     let columns = [(String::new(), 44.0), (t.text("top-scorers-column-player", None), 0.0), (t.text("top-scorers-column-team", None), 0.0), (t.text(count_key, None), 70.0), (t.text("top-scorers-column-games", None), 70.0)];
     let flexible = (width - 44.0 - 140.0) / 2.0;
     let widths: Vec<f32> = columns.iter().map(|c| if c.1 == 0.0 { flexible } else { c.1 }).collect();
-    let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-    ui.painter().rect_filled(header, 6.0, theme::HEADER);
-    let mut x = header.left();
-    for ((title, _), w) in columns.iter().zip(&widths) {
-        let cell = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(*w, header.height()));
-        ui.painter().text(egui::pos2(cell.left() + 8.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(11.0), theme::MUTED);
-        x += w;
-    }
+    // not in the original: the titles sort the list, the place staying the row's own
+    let club_name = |r: &Row| r.club.map(|c| world.club(c).name.clone()).unwrap_or_default();
+    let keys: Vec<Vec<modkit::SortKey>> = list
+        .iter()
+        .enumerate()
+        .map(|(i, r)| vec![modkit::SortKey::Number(i as f64), modkit::sort_key(&r.name), modkit::sort_key(&club_name(r)), modkit::SortKey::Number(r.count as f64), modkit::SortKey::Number(r.games as f64)])
+        .collect();
+    let mut columns = columns.to_vec();
+    columns[0].0 = "#".to_owned();
+    let order = modkit::sort_header(ui, "leaders", &columns, &widths, &keys);
     ui.add_space(2.0);
     if list.is_empty() {
-        ui.add_space(20.0);
-        ui.vertical_centered(|ui| ui.label(egui::RichText::new(t.text("leaders-empty", None)).color(theme::MUTED)));
+        modkit::empty_note(ui, &t.text("leaders-empty", None));
         return;
     }
     ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().id_salt("leaders-rows").auto_shrink([false, false]).show_rows(ui, 26.0, list.len(), |ui, range| {
-        for i in range {
+        for k in range {
+            let i = order[k];
             let row = &list[i];
             let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-            let base = if i % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
+            let base = if k % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
             ui.painter().rect_filled(rect, 4.0, if response.hovered() { theme::HOVER } else { base });
             let mut x = rect.left();
             let place = t.text("leaders-place", Some(&args([("place", i + 1)])));

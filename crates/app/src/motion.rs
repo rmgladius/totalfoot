@@ -53,8 +53,12 @@ pub fn dialog(ctx: &egui::Context, name: &str, open: &mut bool, size: egui::Vec2
         return;
     }
     let screen = ctx.content_rect();
-    // a window smaller than the dialog gets a dialog that fits
-    let size = size.min(screen.size() - egui::vec2(24.0, 24.0));
+    // not in the original: every window with the same margin (the ones without one lay out their
+    // own banners)
+    let frame = if frame.inner_margin.sum() == egui::Vec2::ZERO { frame } else { frame.inner_margin(16) };
+    // a window smaller than the dialog gets a dialog that fits, its margins and border counted
+    let edges = frame.inner_margin.sum() + egui::vec2(2.0, 2.0);
+    let size = size.min(screen.size() - egui::vec2(24.0, 24.0) - edges);
     // the backdrop takes the clicks the main screen would get; a click on it closes the dialog
     let backdrop = egui::Area::new(id.with("backdrop")).order(egui::Order::Middle).fixed_pos(screen.min).interactable(true).show(ctx, |ui| {
         let (rect, response) = ui.allocate_exact_size(screen.size(), egui::Sense::click_and_drag());

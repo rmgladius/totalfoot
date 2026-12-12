@@ -8,7 +8,7 @@ use brasfoot_model::mods::{StaffMember, StaffRole};
 use brasfoot_model::world::World;
 use brasfoot_systems::performance::{Analysis, Item, Kind};
 use brasfoot_systems::scouts::{self, ScoutError};
-use eframe::egui::{self, Color32, Stroke, vec2};
+use eframe::egui::{self, Color32, vec2};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
@@ -299,30 +299,34 @@ fn performance_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut Manageme
     ui.add_space(4.0);
     let note = t.text("management-staff-note", Some(&args([("analyst", a.analyst.to_string()), ("assistant", a.assistant.to_string()), ("physio", a.physio.to_string())])));
     modkit::text(ui, &note, 11.0, theme::MUTED);
-    ui.add_space(6.0);
-    let games_height = 170.0;
-    let middle = (ui.available_height() - games_height - 10.0).max(160.0);
-    ui.allocate_ui(vec2(ui.available_width(), middle), |ui| {
-        ui.columns(2, |cols| {
-            egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).inner_margin(egui::Margin::symmetric(10, 8)).show(&mut cols[0], |ui| {
-                egui::ScrollArea::vertical().id_salt("management-diagnosis").max_height(middle - 18.0).auto_shrink([false, false]).show(ui, |ui| {
-                    section(ui, s, t, &t.text("management-section-diagnosis", None), &a.diagnosis);
-                });
-            });
-            egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).inner_margin(egui::Margin::symmetric(10, 8)).show(&mut cols[1], |ui| {
-                egui::ScrollArea::vertical().id_salt("management-right").max_height(middle - 18.0).auto_shrink([false, false]).show(ui, |ui| {
-                    if let Some(tactic) = &a.tactic {
-                        section(ui, s, t, &t.text("management-section-tactic", None), std::slice::from_ref(tactic));
-                    }
-                    section(ui, s, t, &t.text("management-section-suggestions", None), &a.suggestions);
-                    section(ui, s, t, &t.text("management-section-medical", None), &a.medical);
-                    next_rival(ui, s, t, &a);
-                });
-            });
+    ui.add_space(8.0);
+    // not in the mod: the analysis and the games as blocks that fill the tab; the games' block
+    // is short while there are none
+    let area = modkit::rest(ui, 0.0);
+    let parts = modkit::split_rows(area, &[0.0, if a.window.is_empty() { 96.0 } else { 0.36 }], 10.0);
+    let halves = modkit::split_columns(parts[0], &[0.0, 0.0], 10.0);
+    modkit::block(ui, halves[0], None, |ui| {
+        egui::ScrollArea::vertical().id_salt("management-diagnosis").auto_shrink([false, false]).show(ui, |ui| {
+            section(ui, s, t, &t.text("management-section-diagnosis", None), &a.diagnosis);
         });
     });
-    ui.add_space(6.0);
-    games_table(ui, s, t, files, &a);
+    modkit::block(ui, halves[1], None, |ui| {
+        egui::ScrollArea::vertical().id_salt("management-right").auto_shrink([false, false]).show(ui, |ui| {
+            if let Some(tactic) = &a.tactic {
+                section(ui, s, t, &t.text("management-section-tactic", None), std::slice::from_ref(tactic));
+            }
+            section(ui, s, t, &t.text("management-section-suggestions", None), &a.suggestions);
+            section(ui, s, t, &t.text("management-section-medical", None), &a.medical);
+            next_rival(ui, s, t, &a);
+        });
+    });
+    modkit::block(ui, parts[1], Some(&t.text("management-games-title", None)), |ui| {
+        if a.window.is_empty() {
+            ui.label(egui::RichText::new(t.text("management-games-empty", None)).font(theme::regular(12.5)).color(theme::MUTED));
+        } else {
+            games_table(ui, s, t, files, &a);
+        }
+    });
 }
 
 /// `proximo(JPanel, Analise)`

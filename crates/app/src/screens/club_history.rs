@@ -183,15 +183,16 @@ fn cup_rounds(world: &World, club: ClubId) -> &'static str {
 pub fn window(s: &mut CareerScreen, club: ClubId, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     let world = &s.career.world;
-    motion::dialog(ctx, "club-history", open, egui::vec2(860.0, 680.0), frame, |ui, open| {
+    // not in the original: no season yet, a small window
+    let size = if world.club(club).competition_records.is_empty() { egui::vec2(560.0, 150.0) } else { egui::vec2(860.0, 680.0) };
+    motion::dialog(ctx, "club-history", open, size, frame, |ui, open| {
         let title = t.text("club-history-title", Some(&args([("club", world.club(club).name.clone())])));
         if widgets::dialog_title(ui, files, Some(glyphs::CLUB_RECORD), &title) {
             *open = false;
         }
         let records = &world.club(club).competition_records;
         if records.is_empty() {
-            ui.add_space(20.0);
-            ui.vertical_centered(|ui| ui.label(egui::RichText::new(t.text("club-history-empty", None)).color(theme::MUTED)));
+            crate::screens::modkit::empty_note(ui, &t.text("club-history-empty", None));
             return;
         }
         let width = ui.available_width();
@@ -216,7 +217,7 @@ pub fn window(s: &mut CareerScreen, club: ClubId, ctx: &egui::Context, t: &Trans
             let cell = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(*w, header.height()));
             x += w;
             let (pos, align) = if i == 1 || i == 2 { (egui::pos2(cell.left() + 8.0, cell.center().y), egui::Align2::LEFT_CENTER) } else { (cell.center(), egui::Align2::CENTER_CENTER) };
-            ui.painter().text(pos, align, t.text(key, None), theme::bold(11.0), theme::MUTED);
+            ui.painter().text(pos, align, t.text(key, None), theme::bold(12.0), crate::screens::modkit::GOLD);
         }
         ui.add_space(2.0);
         let base_year = world.game.start_year - 1;

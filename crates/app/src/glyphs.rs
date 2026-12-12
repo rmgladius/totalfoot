@@ -9,6 +9,18 @@ pub const TRASH: &str = "\u{E4A6}";
 pub const SWAP: &str = "\u{E0A0}";
 /// Phosphor `crown`: a world-class player (the original's ✪, a glyph the app's fonts lack)
 pub const WORLD_CLASS: &str = "\u{E614}";
+/// Phosphor `boot`: the Golden Shoe
+pub const BOOT: &str = "\u{ECCA}";
+/// Phosphor `hand`: the Golden Glove
+pub const GLOVE: &str = "\u{E298}";
+/// Phosphor `person-simple-run`
+pub const RUNNER: &str = "\u{E730}";
+/// Phosphor `medal`
+pub const MEDAL: &str = "\u{ECFC}";
+/// Phosphor `shield-chevron`: a club
+pub const CREST: &str = "\u{E708}";
+/// Phosphor `globe`
+pub const GLOBE: &str = "\u{E288}";
 /// Phosphor `pencil-simple`
 pub const EDIT: &str = "\u{E3B4}";
 /// Phosphor `calendar-dots`

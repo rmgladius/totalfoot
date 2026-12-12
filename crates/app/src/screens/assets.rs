@@ -180,12 +180,16 @@ pub fn window(s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, ctx: 
                 _ => marketing_tab(ui, s, state, club, &data, t),
             });
         });
-        ui.horizontal(|ui| {
-            modkit::text(ui, &t.text("assets-tip", None), 11.0, theme::MUTED);
+        // not in the mod: the tip wraps in the room the button leaves, never under it
+        crate::screens::menu::bar(ui, footer - 4.0, |ui| {
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 if controls::button(ui, &t.text("assets-button-close", None), controls::Kind::Secondary, true).clicked() {
                     *open = false;
                 }
+                ui.add_space(16.0);
+                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.add(egui::Label::new(egui::RichText::new(t.text("assets-tip", None)).font(theme::regular(11.0)).color(theme::MUTED)).wrap());
+                });
             });
         });
         if state.open_youth || state.open_classic {
@@ -214,13 +218,14 @@ fn act(s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, t: &Translat
 // Tab 1: the stadium, its sectors and prices, the arena and the naming rights
 
 fn stadium_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, data: &ClubAssets, t: &Translator) {
+    let bottom = modkit::tab_bottom(ui);
     ui.columns(2, |cols| {
         stadium_card(&mut cols[0], s, state, club, data, t);
         cols[0].add_space(10.0);
-        prices_card(&mut cols[0], s, state, club, t);
+        prices_card(&mut cols[0], s, state, club, t, bottom);
         pillar_card(&mut cols[1], s, state, club, Pillar::Arena, data, t);
         cols[1].add_space(10.0);
-        naming_card(&mut cols[1], s, state, club, data, t);
+        naming_card(&mut cols[1], s, state, club, data, t, bottom);
     });
 }
 
@@ -311,7 +316,7 @@ fn stadium_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState
     }
 }
 
-fn prices_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, t: &Translator) {
+fn prices_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, t: &Translator, bottom: f32) {
     let world = &s.career.world;
     let suggested = brasfoot_engine::stadium::default_prices(world, 1, club);
     let mut save = false;
@@ -319,6 +324,7 @@ fn prices_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState,
     let mut auto_changed = false;
     modkit::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
+        modkit::stretch(ui, bottom);
         modkit::title(ui, &t.text("assets-prices-title", None), 13.0);
         ui.add_space(4.0);
         let line = t.text(
@@ -402,7 +408,7 @@ fn pillar_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState,
 }
 
 /// `cardPilarDetalhado`: every level of the pillar with its state.
-fn pillar_detail_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, p: Pillar, t: &Translator) {
+fn pillar_detail_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, p: Pillar, t: &Translator, bottom: f32) {
     let career = &mut s.career;
     let level = career.systems.with(&mut career.world, &mut career.runtime, |m| m.pillar_level(club, p));
     let key = pillar_key(p);
@@ -410,6 +416,7 @@ fn pillar_detail_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut Asset
     let mut upgrade = false;
     modkit::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
+        modkit::stretch(ui, bottom);
         modkit::title(ui, &t.text("assets-pillar-header", Some(&args([("pillar", pillar_title.to_uppercase()), ("level", level.to_string())]))), 15.0);
         ui.add_space(3.0);
         let current = t.text("assets-pillar-current-short", Some(&args([("name", t.text(&format!("{key}-level-{level}"), None)), ("upkeep", format::mi(t, upkeep(p, level)))])));
@@ -458,7 +465,7 @@ fn pillar_detail_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut Asset
     }
 }
 
-fn naming_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, data: &ClubAssets, t: &Translator) {
+fn naming_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, data: &ClubAssets, t: &Translator, bottom: f32) {
     let career = &mut s.career;
     let year = brasfoot_systems::economy::year(&career.world);
     let active = !data.naming_brand.is_empty() && year <= data.naming_until;
@@ -469,6 +476,7 @@ fn naming_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState,
     let mut cancel = false;
     modkit::card().show(ui, |ui| {
         ui.set_width(ui.available_width());
+        modkit::stretch(ui, bottom);
         modkit::title(ui, &t.text("assets-naming-title", None), 14.0);
         ui.add_space(4.0);
         if active {
@@ -528,9 +536,10 @@ fn naming_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState,
 // Tab 2: the training centre and the academy
 
 fn infra_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, t: &Translator) {
+    let bottom = modkit::tab_bottom(ui);
     ui.columns(2, |cols| {
-        pillar_detail_card(&mut cols[0], s, state, club, Pillar::TrainingCentre, t);
-        pillar_detail_card(&mut cols[1], s, state, club, Pillar::Academy, t);
+        pillar_detail_card(&mut cols[0], s, state, club, Pillar::TrainingCentre, t, bottom);
+        pillar_detail_card(&mut cols[1], s, state, club, Pillar::Academy, t, 0.0);
         cols[1].add_space(10.0);
         let world = &s.career.world;
         // contarJuniores: the youth players of the club
@@ -538,6 +547,7 @@ fn infra_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, c
         let target = sys::youth_target(world, &s.career.systems.config, club);
         modkit::card().show(&mut cols[1], |ui| {
             ui.set_width(ui.available_width());
+            modkit::stretch(ui, bottom);
             ui.horizontal(|ui| {
                 ui.vertical(|ui| {
                     ui.set_width(ui.available_width() - 170.0);
@@ -558,8 +568,9 @@ fn infra_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, c
 
 fn marketing_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, data: &ClubAssets, t: &Translator) {
     let mut campaign = None;
+    let bottom = modkit::tab_bottom(ui);
     ui.columns(2, |cols| {
-        pillar_detail_card(&mut cols[0], s, state, club, Pillar::Marketing, t);
+        pillar_detail_card(&mut cols[0], s, state, club, Pillar::Marketing, t, bottom);
         let world = &s.career.world;
         let config: &ModConfig = &s.career.systems.config;
         modkit::card().show(&mut cols[1], |ui| {
@@ -594,6 +605,7 @@ fn marketing_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsStat
         let done = data.campaign_season == world.season();
         modkit::card().show(&mut cols[1], |ui| {
             ui.set_width(ui.available_width());
+            modkit::stretch(ui, bottom);
             modkit::title(ui, &t.text("assets-campaigns-title", None), 14.0);
             ui.add_space(4.0);
             if done {

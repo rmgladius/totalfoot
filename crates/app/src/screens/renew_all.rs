@@ -83,7 +83,7 @@ pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Conte
         ui.painter().rect_filled(header, 6.0, theme::HEADER);
         let mut x = header.left();
         for (text, share) in &columns {
-            ui.painter().text(egui::pos2(x + 8.0, header.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(11.0), theme::MUTED);
+            ui.painter().text(egui::pos2(x + 8.0, header.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(12.0), crate::screens::modkit::GOLD);
             x += width * share;
         }
         ui.add_space(2.0);

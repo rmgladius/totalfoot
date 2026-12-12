@@ -218,6 +218,25 @@ news-sm-payout-title = Super Mundial paga { $amount } ao { $club }
 news-sm-payout-body = O { $club } recebeu { $amount } em premiação pela campanha no Super Mundial.
 news-sm-champion-title = { $champion } conquista o Super Mundial de Clubes { $edition }
 news-sm-champion-body = <b>Campeão mundial!</b><br><br>O <b>{ $champion }</b> venceu o <b>{ $runner_up }</b> e conquistou o Super Mundial de Clubes { $edition }.
+# Not in the original: the sidebar's groups and the main screen's blocks
+nav-section-club = Clube
+nav-section-competitions = Competições
+nav-section-world = Mundo
+home-meter-board = Diretoria
+home-meter-fans = Torcida
+home-meter-federation = Federação
+home-cash-tip = Dinheiro em caixa
+home-panel-player = Jogador selecionado
+home-player-line = { $position } · Lado { $side } · { $age } anos
+home-squad-size = Elenco: { $count }
+home-stats-season = Temporada
+home-stats-career = Carreira
+home-stats-competition = Competição
+home-action-sell = Vender
+home-action-unlist = Tirar da venda
+home-action-contract = Contrato
+home-action-retire = Aposentar
+home-national-leave-confirm-short = Clique de novo para sair
 toolbar-history = História
 toolbar-options = Opções
 toolbar-advance = Avançar dia
@@ -700,6 +719,7 @@ coach-ranking-column-win-pct = %V
 coach-ranking-column-pr = PR
 coach-ranking-column-title-short = Tit
 coach-ranking-percent = { $value }%
+coach-ranking-history-empty = Nenhuma temporada completa ainda.
 coach-ranking-detail-reputation = Reputação: { $reputation }
 coach-ranking-detail-summary = { $played } J, { $wins } V, { $losses } D, { $points } Pontos, { $titles } Títulos
 
@@ -852,6 +872,7 @@ champions-empty = Nenhuma edição terminada ainda
 
 # a.hc: club ranking
 club-ranking-title = Ranking Clubes
+club-ranking-title-national = Ranking Seleções
 club-ranking-mode-reputation = Ranking por reputação
 club-ranking-mode-points = Ranking por pontos corridos
 club-ranking-mode-placing = Ranking por colocação

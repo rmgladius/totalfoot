@@ -68,26 +68,38 @@ pub fn table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String,
     let widths: Vec<f32> = columns.iter().map(|c| c.1 * width / total).collect();
     let (header, _) = ui.allocate_exact_size(vec2(width, 26.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
+    // not in the mod: a click on a title sorts the rows by its column, another turns it round
+    let sort_id = egui::Id::unique((id, "table-sort"));
+    let mut sort: Option<(usize, bool)> = ui.data(|d| d.get_temp(sort_id)).flatten();
     let mut x = header.left();
     for (j, ((title, _), w)) in columns.iter().zip(&widths).enumerate() {
         let cell = egui::Rect::from_min_size(pos2(x, header.top()), vec2(*w, header.height()));
+        x += w;
+        if header_click(ui, id, j, cell, rows) {
+            sort = next_sort(sort, j, rows);
+        }
         // a column of numbers has its title centered too
         let numeric = rows.first().and_then(|r| r.get(j)).is_some_and(|c| c.flag.is_none() && !c.text.is_empty() && is_number(&c.text));
         let painter = ui.painter().with_clip_rect(cell);
-        if numeric {
-            painter.text(cell.center(), egui::Align2::CENTER_CENTER, title, theme::bold(12.0), GOLD);
+        let text = if numeric {
+            painter.text(cell.center(), egui::Align2::CENTER_CENTER, title, theme::bold(12.0), GOLD)
         } else {
-            painter.text(pos2(cell.left() + 6.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(12.0), GOLD);
+            painter.text(pos2(cell.left() + 6.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(12.0), GOLD)
+        };
+        if let Some((_, descending)) = sort.filter(|&(c, _)| c == j) {
+            sort_arrow(&painter, pos2((text.right() + 8.0).min(cell.right() - 5.0), cell.center().y), descending);
         }
-        x += w;
     }
+    ui.data_mut(|d| d.insert_temp(sort_id, sort));
+    let order = sorted_order(rows, sort);
     ui.add_space(2.0);
     ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().id_salt(id).auto_shrink([false, false]).show_rows(ui, 24.0, rows.len(), |ui, range| {
-        for i in range {
+        for k in range {
+            let i = order[k];
             let row = &rows[i];
             let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), egui::Sense::hover());
-            let base = if i % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
+            let base = if k % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
             ui.painter().rect_filled(rect, 4.0, if response.hovered() { theme::HOVER } else { base });
             let winner = highlight_first && i == 0;
             let mut x = rect.left();
@@ -117,6 +129,82 @@ pub fn table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String,
     });
 }
 
+/// Not in the mod: a block of a window laid at a given place (the stadium's cards): the card's
+/// fill and border, the title in gold, then its contents inside the margin.
+pub fn block(ui: &mut egui::Ui, rect: egui::Rect, title: Option<&str>, add: impl FnOnce(&mut egui::Ui)) {
+    block_filled(ui, rect, title, theme::CARD, add);
+}
+
+/// [`block`] on another fill (a form's fields need the window's own to stand out).
+pub fn block_filled(ui: &mut egui::Ui, rect: egui::Rect, title: Option<&str>, fill: Color32, add: impl FnOnce(&mut egui::Ui)) {
+    ui.painter().rect(rect, 8.0, fill, Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
+    let inner = rect.shrink2(vec2(12.0, 10.0));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+    child.set_clip_rect(inner.expand(2.0).intersect(ui.clip_rect()));
+    if let Some(text) = title {
+        child.label(egui::RichText::new(text.to_uppercase()).font(theme::bold(12.5)).color(GOLD));
+        child.add_space(8.0);
+    }
+    add(&mut child);
+}
+
+/// Not in the mod: a row of figures over the whole width, each in a card of the same size: its
+/// name above, the value big below.
+pub fn stat_tiles(ui: &mut egui::Ui, tiles: &[(String, String)]) {
+    let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 60.0), egui::Sense::hover());
+    let shares = vec![0.0; tiles.len()];
+    for ((label, value), r) in tiles.iter().zip(split_columns(row, &shares, 10.0)) {
+        ui.painter().rect(r, 8.0, theme::CARD, Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
+        let painter = ui.painter().with_clip_rect(r.shrink(2.0));
+        painter.text(r.left_top() + vec2(14.0, 10.0), egui::Align2::LEFT_TOP, label, theme::regular(11.5), theme::MUTED);
+        painter.text(r.left_bottom() + vec2(14.0, -9.0), egui::Align2::LEFT_BOTTOM, value, theme::bold(19.0), Color32::WHITE);
+    }
+}
+
+/// An empty block's line, centered.
+pub fn empty_note(ui: &mut egui::Ui, text: &str) {
+    ui.add_space(24.0);
+    ui.vertical_centered(|ui| {
+        ui.add(egui::Label::new(egui::RichText::new(text).font(theme::regular(13.0)).color(theme::MUTED)).wrap());
+    });
+}
+
+/// The room left in `ui`, taken whole; `keep` is left free at its bottom.
+pub fn rest(ui: &mut egui::Ui, keep: f32) -> egui::Rect {
+    let r = ui.available_rect_before_wrap();
+    let r = egui::Rect::from_min_max(r.min, egui::pos2(r.right(), (r.bottom() - keep).max(r.top())));
+    ui.allocate_rect(r, egui::Sense::hover());
+    r
+}
+
+/// `rect` cut in columns side by side: each share of the width (0 takes what is left), `gap` apart.
+pub fn split_columns(rect: egui::Rect, shares: &[f32], gap: f32) -> Vec<egui::Rect> {
+    split(rect.width(), shares, gap).into_iter().map(|(x, w)| egui::Rect::from_min_size(pos2(rect.left() + x, rect.top()), vec2(w, rect.height()))).collect()
+}
+
+/// `rect` cut in rows: each height (a fraction up to 1, a size in points above it, 0 takes what is
+/// left), `gap` apart.
+pub fn split_rows(rect: egui::Rect, shares: &[f32], gap: f32) -> Vec<egui::Rect> {
+    split(rect.height(), shares, gap).into_iter().map(|(y, h)| egui::Rect::from_min_size(pos2(rect.left(), rect.top() + y), vec2(rect.width(), h))).collect()
+}
+
+fn split(total: f32, shares: &[f32], gap: f32) -> Vec<(f32, f32)> {
+    let room = total - gap * (shares.len().saturating_sub(1)) as f32;
+    let size = |s: f32| if s <= 1.0 { s * room } else { s };
+    let fixed: f32 = shares.iter().map(|&s| size(s)).sum();
+    let flex = shares.iter().filter(|&&s| s == 0.0).count().max(1) as f32;
+    let mut at = 0.0;
+    shares
+        .iter()
+        .map(|&s| {
+            let w = if s == 0.0 { ((room - fixed) / flex).max(0.0) } else { size(s) };
+            let out = (at, w);
+            at += w + gap;
+            out
+        })
+        .collect()
+}
+
 /// A table's column titles from their keys and the original's widths.
 pub fn columns(t: &Translator, specs: &[(&str, f32)]) -> Vec<(String, f32)> {
     specs.iter().map(|(key, w)| (t.text(key, None), *w)).collect()
@@ -125,6 +213,21 @@ pub fn columns(t: &Translator, specs: &[(&str, f32)]) -> Vec<(String, f32)> {
 /// `card()`: a panel with the border of the mod's cards.
 pub fn card() -> egui::Frame {
     egui::Frame::new().fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(8).inner_margin(egui::Margin::symmetric(12, 10))
+}
+
+/// Not in the mod: where the last card of a tab's column ends, so the columns end together: the
+/// bottom of the room the tab is shown in (its scroll area), from the tab's top.
+pub fn tab_bottom(ui: &egui::Ui) -> f32 {
+    ui.cursor().top() + ui.clip_rect().height() - 2.0
+}
+
+/// Inside a card: grows it down to `bottom` when its contents end above it.
+pub fn stretch(ui: &mut egui::Ui, bottom: f32) {
+    // the card's lower margin and border
+    let height = bottom - ui.min_rect().top() - 11.0;
+    if height > 0.0 {
+        ui.set_min_height(height);
+    }
 }
 
 /// An item inside a card (`FUNDO_TABELA` with a thin border); `border` lights it.
@@ -212,7 +315,221 @@ pub fn confirm(title: String, text: String) -> Question {
 /// `table` whose rows are picked by a click (`JTable` with a single selection); the selected row
 /// is lit. `height` bounds it; the rows scroll inside.
 pub fn select_table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String, f32)], rows: &[Vec<Cell>], selected: &mut Option<usize>, height: f32) {
-    select_table_sorting(ui, files, id, columns, rows, None, selected, height);
+    // not in the mod: the headers sort the rows, by what each cell reads
+    let keys: Vec<Vec<SortKey>> = rows.iter().map(|r| r.iter().map(|c| sort_key(&c.text)).collect()).collect();
+    let sort_id = egui::Id::unique((id, "table-sort"));
+    let mut sort: Option<(usize, bool)> = ui.data(|d| d.get_temp(sort_id)).flatten();
+    select_table_sorting(ui, files, id, columns, rows, Some((&keys, &mut sort)), selected, height);
+    ui.data_mut(|d| d.insert_temp(sort_id, sort));
+}
+
+/// A click on a table's title cell; it lights up under the mouse.
+fn header_click(ui: &mut egui::Ui, id: &str, column: usize, cell: egui::Rect, rows: &[Vec<Cell>]) -> bool {
+    if rows.len() < 2 {
+        return false;
+    }
+    let response = ui.interact(cell, egui::Id::unique((id, "sort", column)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if response.hovered() {
+        ui.painter().rect_filled(cell.shrink(1.0), 4.0, theme::HOVER);
+    }
+    response.clicked()
+}
+
+/// The order after a click on `column`: by it (numbers from the biggest, texts from A), the
+/// other way round on a second click.
+fn next_sort(sort: Option<(usize, bool)>, column: usize, rows: &[Vec<Cell>]) -> Option<(usize, bool)> {
+    match sort {
+        Some((c, descending)) if c == column => Some((c, !descending)),
+        _ => {
+            let numbers = rows.iter().filter_map(|r| r.get(column)).any(|c| matches!(sort_key(&c.text), SortKey::Number(_)));
+            Some((column, numbers))
+        }
+    }
+}
+
+/// The rows' indices in the order shown (stable: equal rows keep their order; empty cells last).
+fn sorted_order(rows: &[Vec<Cell>], sort: Option<(usize, bool)>) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    if let Some((c, descending)) = sort {
+        let keys: Vec<SortKey> = rows.iter().map(|r| r.get(c).map_or(SortKey::Missing, |x| sort_key(&x.text))).collect();
+        order.sort_by(|&a, &b| compare_keys(&keys[a], &keys[b], descending));
+    }
+    order
+}
+
+fn compare_keys(a: &SortKey, b: &SortKey, descending: bool) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    match (a, b) {
+        (SortKey::Missing, SortKey::Missing) => Ordering::Equal,
+        (SortKey::Missing, _) => Ordering::Greater,
+        (_, SortKey::Missing) => Ordering::Less,
+        _ => {
+            let o = a.compare(b);
+            if descending { o.reverse() } else { o }
+        }
+    }
+}
+
+/// Not in the mod: the title row of a table a screen draws itself (crests, bars), with the look
+/// and the sorting of [`table`]: a click sorts by the column, another turns it round. `keys` has a
+/// value per cell; returns the rows' indices in the order to draw them.
+pub fn sort_header(ui: &mut egui::Ui, id: &str, columns: &[(String, f32)], widths: &[f32], keys: &[Vec<SortKey>]) -> Vec<usize> {
+    let width: f32 = widths.iter().sum();
+    let (header, _) = ui.allocate_exact_size(vec2(width, 26.0), egui::Sense::hover());
+    ui.painter().rect_filled(header, 6.0, theme::HEADER);
+    let sort_id = egui::Id::unique((id, "table-sort"));
+    let mut sort: Option<(usize, bool)> = ui.data(|d| d.get_temp(sort_id)).flatten();
+    let mut x = header.left();
+    for (j, ((title, _), w)) in columns.iter().zip(widths).enumerate() {
+        let cell = egui::Rect::from_min_size(pos2(x, header.top()), vec2(*w, header.height()));
+        x += w;
+        if keys.len() > 1 {
+            let response = ui.interact(cell, egui::Id::unique((id, "sort", j)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if response.hovered() {
+                ui.painter().rect_filled(cell.shrink(1.0), 4.0, theme::HOVER);
+            }
+            if response.clicked() {
+                let numbers = keys.iter().filter_map(|k| k.get(j)).any(|k| matches!(k, SortKey::Number(_)));
+                sort = match sort {
+                    Some((c, descending)) if c == j => Some((c, !descending)),
+                    _ => Some((j, numbers)),
+                };
+            }
+        }
+        let painter = ui.painter().with_clip_rect(cell);
+        let text = painter.text(pos2(cell.left() + 6.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(12.0), GOLD);
+        if let Some((_, descending)) = sort.filter(|&(c, _)| c == j) {
+            sort_arrow(&painter, pos2((text.right() + 8.0).min(cell.right() - 5.0), cell.center().y), descending);
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(sort_id, sort));
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    if let Some((c, descending)) = sort {
+        order.sort_by(|&a, &b| match (keys[a].get(c), keys[b].get(c)) {
+            (Some(x), Some(y)) => compare_keys(x, y, descending),
+            _ => std::cmp::Ordering::Equal,
+        });
+    }
+    order
+}
+
+/// Widths spread over `width` in the proportions of the original's.
+pub fn spread(columns: &[(String, f32)], width: f32) -> Vec<f32> {
+    let total: f32 = columns.iter().map(|c| c.1).sum::<f32>().max(1.0);
+    columns.iter().map(|c| c.1 * width / total).collect()
+}
+
+/// The small triangle of the sorted column.
+fn sort_arrow(painter: &egui::Painter, c: egui::Pos2, descending: bool) {
+    let (tip, base) = if descending { (3.0, -3.0) } else { (-3.0, 3.0) };
+    let points = vec![c + vec2(-3.0, base), c + vec2(3.0, base), c + vec2(0.0, tip)];
+    painter.add(egui::Shape::convex_polygon(points, GOLD, Stroke::NONE));
+}
+
+/// What a cell is sorted by, from its text: a date, an amount ("1 milhão 172 mil", "1,2 mi",
+/// "555 mil", "17.826"), a count of stars, a number with a unit ("85%", "3º", "5 / 20"), or else
+/// the text itself, without accents.
+pub fn sort_key(text: &str) -> SortKey {
+    let t = text.trim();
+    if t.is_empty() || matches!(t, "-" | "--" | "—" | "–" | "?") {
+        return SortKey::Missing;
+    }
+    if t.chars().all(|c| c == '★' || c == '☆' || c.is_whitespace()) {
+        return SortKey::Number(t.chars().filter(|&c| c == '★').count() as f64);
+    }
+    // dd/mm/yyyy, with a time after it maybe
+    let bytes: Vec<char> = t.chars().collect();
+    for start in 0..bytes.len() {
+        let w: String = bytes[start..].iter().take(10).collect();
+        if w.len() == 10 && w.as_bytes()[2] == b'/' && w.as_bytes()[5] == b'/' {
+            let (d, m, y) = (w[0..2].parse::<f64>(), w[3..5].parse::<f64>(), w[6..10].parse::<f64>());
+            if let (Ok(d), Ok(m), Ok(y)) = (d, m, y) {
+                let rest: String = bytes[start + 10..].iter().collect();
+                let time = rest.trim().split(':').take(2).filter_map(|x| x.trim().parse::<f64>().ok()).fold(0.0, |a, v| a * 60.0 + v);
+                return SortKey::Number(((y * 100.0 + m) * 100.0 + d) * 10_000.0 + time);
+            }
+        }
+    }
+    if let Some(n) = amount(t) {
+        return SortKey::Number(n);
+    }
+    SortKey::Text(fold(t))
+}
+
+/// An amount or a number with its unit; None when the text has words beyond the units.
+fn amount(t: &str) -> Option<f64> {
+    let chars: Vec<char> = t.to_lowercase().chars().collect();
+    let units: [(&str, f64); 10] = [("milhões", 1e6), ("milhão", 1e6), ("bilhões", 1e9), ("bilhão", 1e9), ("mil", 1e3), ("mi", 1e6), ("bi", 1e9), ("m", 1e6), ("k", 1e3), ("b", 1e9)];
+    let (mut total, mut found, mut sign, mut i) = (0.0, false, 1.0, 0);
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_ascii_digit() {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.' || chars[i] == ',') {
+                i += 1;
+            }
+            let mut n = number(&chars[start..i].iter().collect::<String>())?;
+            // the unit right after it, if any
+            let mut j = i;
+            while j < chars.len() && chars[j] == ' ' {
+                j += 1;
+            }
+            for (word, factor) in units {
+                let w: Vec<char> = word.chars().collect();
+                let end = j + w.len();
+                if end <= chars.len() && chars[j..end] == w[..] && chars.get(end).is_none_or(|c| !c.is_alphabetic()) {
+                    n *= factor;
+                    i = end;
+                    break;
+                }
+            }
+            total += sign * n;
+            sign = 1.0;
+            if found || chars.contains(&'/') {
+                // "5 / 20": the first number counts
+                return Some(total);
+            }
+            found = true;
+        } else if c == '-' || c == '−' || c == '–' {
+            sign = -1.0;
+            i += 1;
+        } else if c.is_whitespace() || "r$%º°ª+~×x/()".contains(c) {
+            i += 1;
+        } else {
+            return None;
+        }
+    }
+    found.then_some(total)
+}
+
+/// "17.826" (thousands), "1,5" or "1.1" (decimals).
+fn number(digits: &str) -> Option<f64> {
+    let d = digits.trim_end_matches(['.', ',']);
+    if d.contains(',') {
+        return d.replace('.', "").replace(',', ".").parse().ok();
+    }
+    let groups: Vec<&str> = d.split('.').collect();
+    if groups.len() > 1 && groups[1..].iter().all(|g| g.len() == 3) {
+        return d.replace('.', "").parse().ok();
+    }
+    d.parse().ok()
+}
+
+/// A text for sorting: lower case, without accents.
+fn fold(t: &str) -> String {
+    t.to_lowercase()
+        .chars()
+        .map(|c| match c {
+            'á' | 'à' | 'â' | 'ã' | 'ä' => 'a',
+            'é' | 'è' | 'ê' | 'ë' => 'e',
+            'í' | 'ì' | 'î' | 'ï' => 'i',
+            'ó' | 'ò' | 'ô' | 'õ' | 'ö' => 'o',
+            'ú' | 'ù' | 'û' | 'ü' => 'u',
+            'ç' => 'c',
+            'ñ' => 'n',
+            other => other,
+        })
+        .collect()
 }
 
 /// Not in the mod (its tables don't sort): what a cell is sorted by.
@@ -220,6 +537,8 @@ pub fn select_table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(
 pub enum SortKey {
     Number(f64),
     Text(String),
+    /// An empty cell ("-", "--"): last whichever the order.
+    Missing,
 }
 
 impl SortKey {
@@ -229,6 +548,9 @@ impl SortKey {
             (SortKey::Text(a), SortKey::Text(b)) => a.to_lowercase().cmp(&b.to_lowercase()),
             (SortKey::Number(_), SortKey::Text(_)) => std::cmp::Ordering::Less,
             (SortKey::Text(_), SortKey::Number(_)) => std::cmp::Ordering::Greater,
+            (SortKey::Missing, SortKey::Missing) => std::cmp::Ordering::Equal,
+            (SortKey::Missing, _) => std::cmp::Ordering::Greater,
+            (_, SortKey::Missing) => std::cmp::Ordering::Less,
         }
     }
 }
@@ -258,8 +580,8 @@ fn select_table_sorting(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns:
             if response.hovered() {
                 ui.painter().rect_filled(cell.shrink(1.0), 4.0, theme::HOVER);
             }
-            if response.clicked() {
-                let numbers = keys.first().and_then(|k| k.get(j)).is_some_and(|k| matches!(k, SortKey::Number(_)));
+            if response.clicked() && rows.len() > 1 {
+                let numbers = keys.iter().filter_map(|k| k.get(j)).any(|k| matches!(k, SortKey::Number(_)));
                 **sort = match **sort {
                     Some((c, descending)) if c == j => Some((c, !descending)),
                     _ => Some((j, numbers)),
@@ -270,10 +592,7 @@ fn select_table_sorting(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns:
         let painter = ui.painter().with_clip_rect(cell);
         let text = painter.text(pos2(cell.left() + 6.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(11.0), GOLD);
         if let Some(descending) = arrow {
-            let c = pos2((text.right() + 8.0).min(cell.right() - 5.0), cell.center().y);
-            let (tip, base) = if descending { (3.0, -3.0) } else { (-3.0, 3.0) };
-            let points = vec![c + vec2(-3.0, base), c + vec2(3.0, base), c + vec2(0.0, tip)];
-            painter.add(egui::Shape::convex_polygon(points, GOLD, Stroke::NONE));
+            sort_arrow(&painter, pos2((text.right() + 8.0).min(cell.right() - 5.0), cell.center().y), descending);
         }
     }
     if selected.is_some_and(|i| i >= rows.len()) {
@@ -284,12 +603,9 @@ fn select_table_sorting(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns:
     if let Some((keys, sort)) = &sorting
         && let Some((c, descending)) = **sort
     {
-        order.sort_by(|&a, &b| {
-            let o = match (keys.get(a).and_then(|k| k.get(c)), keys.get(b).and_then(|k| k.get(c))) {
-                (Some(x), Some(y)) => x.compare(y),
-                _ => std::cmp::Ordering::Equal,
-            };
-            if descending { o.reverse() } else { o }
+        order.sort_by(|&a, &b| match (keys.get(a).and_then(|k| k.get(c)), keys.get(b).and_then(|k| k.get(c))) {
+            (Some(x), Some(y)) => compare_keys(x, y, descending),
+            _ => std::cmp::Ordering::Equal,
         });
     }
     ui.allocate_ui(vec2(width, (height - 24.0).max(40.0)), |ui| {
@@ -385,4 +701,37 @@ pub fn choice_overlay(ctx: &egui::Context, t: &Translator, id: &str, choice: &mu
         *choice = None;
     }
     picked
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SortKey, sort_key};
+
+    fn n(text: &str) -> f64 {
+        match sort_key(text) {
+            SortKey::Number(v) => v,
+            other => panic!("{text}: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn the_cells_sort_by_what_they_read() {
+        assert_eq!(n("1 milhão 172 mil"), 1_172_000.0);
+        assert_eq!(n("1,2 mi"), 1_200_000.0);
+        assert_eq!(n("555 mil"), 555_000.0);
+        assert_eq!(n("1.1M"), 1_100_000.0);
+        assert_eq!(n("17.826"), 17_826.0);
+        assert_eq!(n("85%"), 85.0);
+        assert_eq!(n("3º"), 3.0);
+        assert_eq!(n("5 / 20"), 5.0);
+        assert_eq!(n("★★★☆☆"), 3.0);
+        assert_eq!(n("– 35 mi"), -35_000_000.0);
+        assert_eq!(n("~ 660 mi"), 660_000_000.0);
+        assert_eq!(n("R$ 20,0 mi"), 20_000_000.0);
+        assert!(n("29/03/2026") > n("04/03/2026"));
+        assert!(n("01/01/2027") > n("31/12/2026"));
+        assert!(matches!(sort_key("Nível 2"), SortKey::Text(_)));
+        assert!(matches!(sort_key("Fabricio Hermes"), SortKey::Text(_)));
+        assert!(matches!(sort_key("--"), SortKey::Missing));
+    }
 }

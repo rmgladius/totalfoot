@@ -132,7 +132,8 @@ pub fn window(s: &mut CareerScreen, state: &mut CodesState, ctx: &egui::Context,
                 .font(theme::bold(15.0))
                 .char_limit(32)
                 .desired_width(ui.available_width() - 130.0)
-                .margin(egui::vec2(10.0, 8.0));
+                // as tall as the button beside it
+                .margin(egui::vec2(10.0, 7.0));
             let response = ui.add(edit);
             if !state.focused {
                 response.request_focus();

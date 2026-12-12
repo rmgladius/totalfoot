@@ -110,12 +110,12 @@ pub fn window(s: &mut CareerScreen, state: &mut ClubRankingState, ctx: &egui::Co
     let mut gallery = None;
     motion::dialog(ctx, "club-ranking", open, egui::vec2(960.0, 640.0), frame, |ui, open| {
         let world = &s.career.world;
-        let title = if state.national { "Ranking Seleções" } else { &t.text("club-ranking-title", None) };
-        if widgets::dialog_title(ui, files, None, title) {
+        let title = t.text(if state.national { "club-ranking-title-national" } else { "club-ranking-title" }, None);
+        if widgets::dialog_title(ui, files, Some(crate::glyphs::TROPHY), &title) {
             *open = false;
         }
         let mut changed = false;
-        ui.horizontal(|ui| {
+        menu::bar(ui, 32.0, |ui| {
             if !state.national {
                 let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
                 egui::ComboBox::from_id_salt("club-ranking-country").width(220.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
@@ -171,8 +171,8 @@ fn ranking(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, 
     let value_key = ["club-ranking-column-reputation", "club-ranking-column-record", "club-ranking-column-points"][state.mode];
     let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
-    ui.painter().text(egui::pos2(header.left() + 56.0, header.center().y), egui::Align2::LEFT_CENTER, t.text("club-ranking-column-team", None), theme::bold(11.0), theme::MUTED);
-    ui.painter().text(egui::pos2(header.right() - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text(value_key, None), theme::bold(11.0), theme::MUTED);
+    ui.painter().text(egui::pos2(header.left() + 56.0, header.center().y), egui::Align2::LEFT_CENTER, t.text("club-ranking-column-team", None), theme::bold(12.0), crate::screens::modkit::GOLD);
+    ui.painter().text(egui::pos2(header.right() - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text(value_key, None), theme::bold(12.0), crate::screens::modkit::GOLD);
     ui.add_space(2.0);
     ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().id_salt("club-ranking-rows").auto_shrink([false, false]).max_height(height - 30.0).show_rows(ui, 28.0, list.len(), |ui, range| {
@@ -239,8 +239,8 @@ fn details(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, 
     ui.add_space(10.0);
     let (header, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
-    ui.painter().text(egui::pos2(header.left() + 8.0, header.center().y), egui::Align2::LEFT_CENTER, t.text("club-ranking-column-competition", None), theme::bold(11.0), theme::MUTED);
-    ui.painter().text(egui::pos2(header.right() - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text("club-ranking-column-points", None), theme::bold(11.0), theme::MUTED);
+    ui.painter().text(egui::pos2(header.left() + 8.0, header.center().y), egui::Align2::LEFT_CENTER, t.text("club-ranking-column-competition", None), theme::bold(12.0), crate::screens::modkit::GOLD);
+    ui.painter().text(egui::pos2(header.right() - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text("club-ranking-column-points", None), theme::bold(12.0), crate::screens::modkit::GOLD);
     for kind in 1..=14usize {
         let value = if mode == 1 {
             let r = c.all_time_record.get(kind).cloned().unwrap_or_default();

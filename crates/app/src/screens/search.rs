@@ -14,6 +14,7 @@ use crate::game_files::GameFiles;
 use crate::glyphs;
 use crate::screens::career::CareerScreen;
 use crate::screens::menu;
+use crate::screens::modkit;
 use crate::screens::new_game::{collate, country_name};
 use crate::screens::widgets;
 use crate::{format, motion, theme};
@@ -184,24 +185,20 @@ pub fn window(s: &mut CareerScreen, state: &mut Option<SearchState>, ctx: &egui:
         if widgets::dialog_title(ui, files, Some(glyphs::SEARCH), &t.text("player-search-title", None)) {
             *open = false;
         }
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(300.0);
-                filters(s, state, ui, t, files);
-            });
-            ui.add_space(14.0);
-            ui.vertical(|ui| {
-                ui.set_width(ui.available_width());
-                results(s, state, ui, t, files, open);
-            });
-        });
+        // not in the original: the filters in a block as tall as the results, the buttons at its foot
+        let area = modkit::rest(ui, 0.0);
+        let sides = modkit::split_columns(area, &[318.0, 0.0], 14.0);
+        modkit::block_filled(ui, sides[0], None, theme::PANEL, |ui| filters(s, state, ui, t, files));
+        let mut right = ui.new_child(egui::UiBuilder::new().max_rect(sides[1]).layout(egui::Layout::top_down(egui::Align::Min)));
+        results(s, state, &mut right, t, files, open);
     });
 }
 
 fn combo<T: Copy + PartialEq>(ui: &mut egui::Ui, id: &str, t: &Translator, value: &mut Option<T>, items: &[(T, String)]) {
     let any = t.text("player-search-combo-any", None);
     let shown = value.and_then(|v| items.iter().find(|(x, _)| *x == v)).map(|(_, s)| s.clone()).unwrap_or(any.clone());
-    egui::ComboBox::from_id_salt(id).width(ui.available_width() - 8.0).height(360.0).selected_text(shown).show_ui(ui, |ui| {
+    let width = ui.available_width() - 2.0 * ui.spacing().button_padding.x;
+    egui::ComboBox::from_id_salt(id).width(width).height(360.0).selected_text(shown).show_ui(ui, |ui| {
         ui.selectable_value(value, None, any);
         for (v, text) in items {
             ui.selectable_value(value, Some(*v), text);
@@ -221,21 +218,23 @@ fn slider_row(ui: &mut egui::Ui, t: &Translator, label: &str, range: &mut (i32, 
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(label).font(theme::bold(12.0)).color(theme::MUTED));
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(8.0);
+            ui.add_space(2.0);
             ui.label(egui::RichText::new(range_label(t, *range, top_plus)).font(theme::regular(12.0)));
         });
     });
-    widgets::range_slider(ui, range, bounds.0, bounds.1, ui.available_width() - 8.0);
+    widgets::range_slider(ui, range, bounds.0, bounds.1, ui.available_width());
 }
 
 fn filters(s: &mut CareerScreen, state: &mut SearchState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let world = &s.career.world;
     let skills = world.game.individual_skills;
     let mut run = false;
-    egui::ScrollArea::vertical().id_salt("search-filters").max_height(574.0).auto_shrink([false, false]).show(ui, |ui| {
+    egui::ScrollArea::vertical().id_salt("search-filters").max_height((ui.available_height() - 44.0).max(80.0)).auto_shrink([false, false]).show(ui, |ui| {
+        // every field as wide as the column, so they all end at the same place
+        ui.with_layout(egui::Layout::top_down_justified(egui::Align::LEFT), |ui| {
         ui.spacing_mut().item_spacing.y = 4.0;
         menu::field_label(ui, &t.text("player-search-label-name", None));
-        let edit = ui.add(egui::TextEdit::singleline(&mut state.name).desired_width(ui.available_width() - 8.0).margin(egui::vec2(8.0, 6.0)));
+        let edit = ui.add(egui::TextEdit::singleline(&mut state.name).desired_width(ui.available_width() - 16.0).margin(egui::vec2(8.0, 6.0)));
         run |= edit.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
         ui.add_space(6.0);
         ui.columns(2, |cols| {
@@ -294,9 +293,10 @@ fn filters(s: &mut CareerScreen, state: &mut SearchState, ui: &mut egui::Ui, t: 
             toggle(&mut cols[1], &t.text("player-search-check-for-sale", None), &mut state.for_sale);
             toggle(&mut cols[1], &t.text("player-search-check-loan", None), &mut state.for_loan);
         });
+        });
     });
-    ui.add_space(10.0);
-    ui.horizontal(|ui| {
+    ui.add_space(8.0);
+    menu::bar(ui, 36.0, |ui| {
         if controls::button(ui, &t.text("player-search-button-search", None), controls::Kind::Primary, true).clicked() {
             run = true;
         }
@@ -314,7 +314,8 @@ fn filters(s: &mut CareerScreen, state: &mut SearchState, ui: &mut egui::Ui, t: 
 fn flag_combo(ui: &mut egui::Ui, files: &GameFiles, id: &str, t: &Translator, value: &mut Option<i32>, items: &[(i32, String)]) {
     let any = t.text("player-search-combo-any", None);
     let shown = value.and_then(|v| items.iter().find(|(x, _)| *x == v)).map(|(_, s)| s.clone()).unwrap_or(any.clone());
-    egui::ComboBox::from_id_salt(id).width(ui.available_width() - 8.0).height(360.0).selected_text(shown).show_ui(ui, |ui| {
+    let width = ui.available_width() - 2.0 * ui.spacing().button_padding.x;
+    egui::ComboBox::from_id_salt(id).width(width).height(360.0).selected_text(shown).show_ui(ui, |ui| {
         ui.selectable_value(value, None, any);
         for (v, text) in items {
             ui.horizontal(|ui| {

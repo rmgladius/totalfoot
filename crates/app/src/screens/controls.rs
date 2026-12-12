@@ -69,6 +69,12 @@ enum Look {
 /// in the middle and the mouse changes only its colors, never its size or where the text is.
 /// `tip` explains a disabled button on the mouse.
 fn painted(ui: &mut egui::Ui, text: &str, font: egui::FontId, min: egui::Vec2, look: Look, enabled: bool, tip: &str) -> egui::Response {
+    painted_padded(ui, text, font, min, look, enabled, tip, 24.0)
+}
+
+/// [`painted`] with `pad` around the text, both sides together.
+#[allow(clippy::too_many_arguments)]
+fn painted_padded(ui: &mut egui::Ui, text: &str, font: egui::FontId, min: egui::Vec2, look: Look, enabled: bool, tip: &str, pad: f32) -> egui::Response {
     let ink = match (enabled, look) {
         (false, _) => theme::MUTED,
         (true, Look::Primary) => Color32::WHITE,
@@ -76,7 +82,7 @@ fn painted(ui: &mut egui::Ui, text: &str, font: egui::FontId, min: egui::Vec2, l
         (true, _) => theme::TEXT,
     };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
-    let size = vec2((galley.size().x + 24.0).max(min.x), min.y.max(galley.size().y + 10.0));
+    let size = vec2((galley.size().x + pad).max(min.x), min.y.max(galley.size().y + 10.0));
     let (rect, response) = ui.allocate_exact_size(size, if enabled { egui::Sense::click() } else { egui::Sense::hover() });
     response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
     if ui.is_rect_visible(rect) {
@@ -111,10 +117,14 @@ fn painted(ui: &mut egui::Ui, text: &str, font: egui::FontId, min: egui::Vec2, l
 /// A row of tabs; the index clicked, if any.
 pub fn tabs(ui: &mut egui::Ui, names: &[String], active: usize) -> Option<usize> {
     let mut clicked = None;
+    // not in the original: a row that would not fit gets tighter tabs before it breaks in two
+    let room = ui.available_width();
+    let natural = |font: &egui::FontId, pad: f32| names.iter().map(|n| ui.painter().layout_no_wrap(n.clone(), font.clone(), Color32::WHITE).size().x + pad).sum::<f32>() + 4.0 * names.len().saturating_sub(1) as f32;
+    let (font, pad) = [(theme::bold(12.0), 24.0), (theme::bold(11.5), 16.0), (theme::bold(11.0), 12.0)].into_iter().find(|(f, p)| natural(f, *p) <= room).unwrap_or((theme::bold(11.0), 12.0));
     ui.horizontal_wrapped(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         for (i, name) in names.iter().enumerate() {
-            if tab(ui, name, i == active, true, "").clicked() && i != active {
+            if painted_padded(ui, name, font.clone(), vec2(0.0, 28.0), Look::Tab { active: i == active }, true, "", pad).clicked() && i != active {
                 clicked = Some(i);
             }
         }

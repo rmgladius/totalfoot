@@ -1,15 +1,16 @@
 //! The club's matches (`a.L`, "Jogos do seu time"): date, competition, venue, opponent, score.
 
 use brasfoot_i18n::Translator;
-use eframe::egui::{self, Color32, Stroke};
+use eframe::egui::{self, Color32};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
 use crate::screens::widgets::{self, crest};
+use crate::screens::modkit;
 use crate::{format, motion, theme, view};
 
 pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, Color32::BLACK)).inner_margin(12);
+    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(16);
     motion::dialog(ctx, "calendar", open, egui::vec2(736.0, 576.0), frame, |ui, open| {
             // a.eg's Agenda menu: "Jogos Amistosos" (eg.re()), for the human's own club
             // not in the original: also for the national team he coaches, from its menu
@@ -28,56 +29,38 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
                 s.open_friendlies();
                 return;
             }
-            ui.add_space(8.0);
+            ui.add_space(2.0);
             let world = &s.career.world;
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let header = [
+            let columns: Vec<(String, f32)> = vec![
                 (t.text("calendar-column-date", None), 150.0),
                 (t.text("calendar-column-competition", None), 230.0),
                 (t.text("calendar-column-venue", None), 60.0),
                 (t.text("calendar-column-opponent", None), 230.0),
                 (t.text("calendar-column-score", None), 60.0),
             ];
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(736.0, 26.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 0.0, Color32::BLACK);
-            let mut x = rect.left() + 6.0;
-            for (text, w) in &header {
-                ui.painter().text(egui::pos2(x, rect.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(12.0), theme::TEXT);
-                x += w;
-            }
+            let widths = modkit::spread(&columns, ui.available_width());
             let kickoffs = crate::kickoff::Kickoffs::new(world);
-            egui::ScrollArea::vertical().max_height(520.0).show(ui, |ui| {
-                for (i, m) in view::club_matches(world, s.club).into_iter().enumerate() {
+            let clock = &s.career.runtime.clock;
+            // each match's line and what it sorts by
+            struct Line {
+                when: String,
+                competition: String,
+                home: bool,
+                opponent: Option<brasfoot_model::ids::ClubId>,
+                score: Option<(String, Color32)>,
+            }
+            let lines: Vec<Line> = view::club_matches(world, s.club)
+                .into_iter()
+                .map(|m| {
                     let g = world.game_match(m);
                     let home = g.home == Some(s.club);
-                    let (rect, response) = ui.allocate_exact_size(egui::vec2(736.0, 26.0), egui::Sense::hover());
-                    let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
-                    let base = if i % 2 == 0 { theme::PANEL } else { theme::ROW_ALT };
-                    ui.painter().rect_filled(rect, 0.0, motion::mix(base, theme::HOVER, hover));
-                    let mut x = rect.left() + 6.0;
-                    let y = rect.center().y;
                     let date = world.game.days.get(g.day as usize).map(|d| d.date).unwrap_or(0);
                     // not in the game: the date with its weekday and kick-off time
-                    let clock = &s.career.runtime.clock;
                     let when = match kickoffs.of(world, clock, m) {
                         Some(k) => format::kickoff_with_date(t, clock, date, k),
                         None => format::date(t, clock, date),
                     };
-                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, when, theme::regular(12.0), theme::TEXT);
-                    x += header[0].1;
-                    if let Some(c) = g.competition {
-                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, widgets::competition_name(t, world, c), theme::regular(12.0), theme::TEXT);
-                    }
-                    x += header[1].1;
-                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text(if home { "calendar-home" } else { "calendar-away" }, None), theme::regular(12.0), theme::MUTED);
-                    x += header[2].1;
-                    if let Some(r) = if home { g.away } else { g.home } {
-                        widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
-                        let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.0), rect.right() - x - 28.0);
-                        ui.painter().text(egui::pos2(x + 24.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), theme::TEXT);
-                    }
-                    x += header[3].1;
-                    if g.played {
+                    let score = g.played.then(|| {
                         let (mine, theirs) = if home { (g.home_goals, g.away_goals) } else { (g.away_goals, g.home_goals) };
                         let color = if mine > theirs {
                             theme::TEXT_GREEN
@@ -86,7 +69,53 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
                         } else {
                             theme::TEXT
                         };
-                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, widgets::score(world, m), theme::bold(12.0), color);
+                        (widgets::score(world, m), color)
+                    });
+                    Line { when, competition: g.competition.map(|c| widgets::competition_name(t, world, c)).unwrap_or_default(), home, opponent: if home { g.away } else { g.home }, score }
+                })
+                .collect();
+            let keys: Vec<Vec<modkit::SortKey>> = lines
+                .iter()
+                .enumerate()
+                .map(|(i, l)| {
+                    vec![
+                        modkit::SortKey::Number(i as f64),
+                        modkit::SortKey::Text(l.competition.clone()),
+                        modkit::SortKey::Number(if l.home { 0.0 } else { 1.0 }),
+                        l.opponent.map_or(modkit::SortKey::Missing, |r| modkit::SortKey::Text(widgets::club_name(t, world, r))),
+                        l.score.as_ref().map_or(modkit::SortKey::Missing, |(text, _)| modkit::sort_key(text)),
+                    ]
+                })
+                .collect();
+            let order = modkit::sort_header(ui, "calendar", &columns, &widths, &keys);
+            ui.add_space(2.0);
+            ui.spacing_mut().item_spacing.y = 0.0;
+            let width: f32 = widths.iter().sum();
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 26.0, order.len(), |ui, range| {
+                for k in range {
+                    let l = &lines[order[k]];
+                    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
+                    let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
+                    let base = if k % 2 == 0 { theme::PANEL } else { theme::ROW_ALT };
+                    ui.painter().rect_filled(rect, 4.0, motion::mix(base, theme::HOVER, hover));
+                    let y = rect.center().y;
+                    let mut x = rect.left() + 6.0;
+                    let font = theme::regular(12.5);
+                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, &l.when, font.clone(), theme::TEXT);
+                    x += widths[0];
+                    let name = widgets::fit_text(ui.painter(), &l.competition, font.clone(), widths[1] - 10.0);
+                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, name, font.clone(), theme::TEXT);
+                    x += widths[1];
+                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text(if l.home { "calendar-home" } else { "calendar-away" }, None), font.clone(), theme::MUTED);
+                    x += widths[2];
+                    if let Some(r) = l.opponent {
+                        widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
+                        let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.5), widths[3] - 34.0);
+                        ui.painter().text(egui::pos2(x + 26.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.5), theme::TEXT);
+                    }
+                    x += widths[3];
+                    if let Some((text, color)) = &l.score {
+                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, text, theme::bold(12.5), *color);
                     }
                 }
             });

@@ -11,6 +11,7 @@ use crate::game_files::GameFiles;
 use crate::glyphs;
 use crate::screens::career::CareerScreen;
 use crate::screens::menu;
+use crate::screens::modkit;
 use crate::screens::new_game::country_name;
 use crate::screens::widgets;
 use crate::{motion, theme};
@@ -83,7 +84,7 @@ pub fn window(s: &mut CareerScreen, state: &mut Option<CoachesState>, ctx: &egui
         }
         let world = &s.career.world;
         let mut changed = false;
-        ui.horizontal(|ui| {
+        menu::bar(ui, 32.0, |ui| {
             let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
             egui::ComboBox::from_id_salt("coach-country").width(220.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
                 changed |= ui.selectable_value(&mut state.country, None, t.text("coach-ranking-combo-international", None)).clicked();
@@ -138,7 +139,7 @@ fn ranking(world: &World, state: &mut CoachesState, list: &[CoachId], ui: &mut e
     let by_prestige = state.mode == 2;
     let columns: Vec<(String, f32, bool)> = if by_prestige {
         vec![
-            (String::new(), 40.0, false),
+            ("#".to_owned(), 40.0, false),
             (t.text("coach-ranking-column-coach", None), 160.0, true),
             (t.text("coach-ranking-column-current-team", None), 150.0, true),
             (t.text("coach-ranking-column-prestige", None), 60.0, false),
@@ -146,14 +147,14 @@ fn ranking(world: &World, state: &mut CoachesState, list: &[CoachId], ui: &mut e
         ]
     } else if by_reputation {
         vec![
-            (String::new(), 40.0, false),
+            ("#".to_owned(), 40.0, false),
             (t.text("coach-ranking-column-coach", None), 160.0, true),
             (t.text("coach-ranking-column-current-team", None), 150.0, true),
             (t.text("coach-ranking-column-reputation", None), 110.0, false),
         ]
     } else {
         vec![
-            (String::new(), 40.0, false),
+            ("#".to_owned(), 40.0, false),
             (t.text("coach-ranking-column-coach", None), 160.0, true),
             (t.text("coach-ranking-column-current-team", None), 150.0, true),
             (t.text("coach-ranking-column-points", None), 60.0, false),
@@ -222,9 +223,9 @@ fn header(ui: &mut egui::Ui, columns: &[(String, f32, bool)], total: f32) {
         let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(*w, rect.height()));
         x += w;
         if *left {
-            ui.painter().text(egui::pos2(cell.left() + 4.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(11.0), theme::MUTED);
+            ui.painter().text(egui::pos2(cell.left() + 4.0, cell.center().y), egui::Align2::LEFT_CENTER, title, theme::bold(12.0), modkit::GOLD);
         } else {
-            ui.painter().text(cell.center(), egui::Align2::CENTER_CENTER, title, theme::bold(11.0), theme::MUTED);
+            ui.painter().text(cell.center(), egui::Align2::CENTER_CENTER, title, theme::bold(12.0), modkit::GOLD);
         }
     }
     ui.add_space(2.0);
@@ -281,53 +282,43 @@ fn details(world: &World, c: CoachId, prestige: Option<(usize, f64)>, ui: &mut e
         }
     });
     ui.add_space(10.0);
-    let columns: Vec<(String, f32, bool)> = vec![
-        (t.text("coach-ranking-column-year", None), 52.0, false),
-        (t.text("coach-ranking-column-team", None), 170.0, true),
-        (t.text("coach-ranking-column-played", None), 40.0, false),
-        (t.text("coach-ranking-column-wins", None), 40.0, false),
-        (t.text("coach-ranking-column-losses", None), 40.0, false),
-        (t.text("coach-ranking-column-win-pct", None), 50.0, false),
-        (t.text("coach-ranking-column-pr", None), 40.0, false),
-        (t.text("coach-ranking-column-title-short", None), 40.0, false),
+    let columns: Vec<(String, f32)> = vec![
+        (t.text("coach-ranking-column-year", None), 52.0),
+        (t.text("coach-ranking-column-team", None), 170.0),
+        (t.text("coach-ranking-column-played", None), 40.0),
+        (t.text("coach-ranking-column-wins", None), 40.0),
+        (t.text("coach-ranking-column-losses", None), 40.0),
+        (t.text("coach-ranking-column-win-pct", None), 50.0),
+        (t.text("coach-ranking-column-pr", None), 40.0),
+        (t.text("coach-ranking-column-title-short", None), 40.0),
     ];
-    let total: f32 = columns.iter().map(|c| c.1).sum();
-    header(ui, &columns, total);
     // the year is `H() + SR.iU()`, the first season being the start year
     let base_year = world.game.start_year - 1;
-    egui::ScrollArea::vertical().id_salt("coach-history").auto_shrink([false, false]).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, season) in coach.seasons.iter().rev().enumerate() {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(total, 22.0), egui::Sense::hover());
-            if i % 2 == 1 {
-                ui.painter().rect_filled(rect, 4.0, theme::ROW_ALT);
-            }
+    let rows: Vec<Vec<modkit::Cell>> = coach
+        .seasons
+        .iter()
+        .rev()
+        .map(|season| {
             // `j.ck()`: the club by its game id, clubs and national teams alike
             let club = world.club_by_game_id(season.club_id).map(|k| world.club(k).name.clone()).unwrap_or_default();
             let pct = if season.games > 0 { season.wins * 100 / season.games } else { 0 };
-            let cells = [
-                (season.season + base_year).to_string(),
-                club,
-                season.games.to_string(),
-                season.wins.to_string(),
-                season.losses.to_string(),
-                t.text("coach-ranking-percent", Some(&args([("value", pct)]))),
-                season.points.to_string(),
-                season.titles.to_string(),
-            ];
-            let mut x = rect.left();
-            for ((_, w, left), text) in columns.iter().zip(cells) {
-                let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(*w, rect.height()));
-                x += w;
-                let p = ui.painter().with_clip_rect(cell.shrink2(egui::vec2(2.0, 0.0)));
-                if *left {
-                    p.text(egui::pos2(cell.left() + 4.0, cell.center().y), egui::Align2::LEFT_CENTER, text, theme::regular(12.0), theme::TEXT);
-                } else {
-                    p.text(cell.center(), egui::Align2::CENTER_CENTER, text, theme::regular(12.0), theme::TEXT);
-                }
-            }
-        }
-    });
+            vec![
+                (season.season + base_year).into(),
+                club.into(),
+                season.games.into(),
+                season.wins.into(),
+                season.losses.into(),
+                t.text("coach-ranking-percent", Some(&args([("value", pct)]))).into(),
+                season.points.into(),
+                season.titles.into(),
+            ]
+        })
+        .collect();
+    if rows.is_empty() {
+        modkit::empty_note(ui, &t.text("coach-ranking-history-empty", None));
+    } else {
+        modkit::table(ui, files, "coach-history", &columns, &rows, false);
+    }
     gallery
 }
 
@@ -442,17 +433,16 @@ pub fn changes_window(
     open: &mut bool,
 ) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
-    motion::dialog(ctx, "coach-changes-dialog", open, egui::vec2(680.0, 480.0), frame, |ui, open| {
+    // not in the original: an empty list gets a small window
+    let size = if s.career.world.game.coach_changes.is_empty() { egui::vec2(560.0, 150.0) } else { egui::vec2(680.0, 480.0) };
+    motion::dialog(ctx, "coach-changes-dialog", open, size, frame, |ui, open| {
         if widgets::dialog_title(ui, files, None, &t.text("coach-changes-title", None)) {
             *open = false;
         }
         ui.add_space(8.0);
         let changes = s.career.world.game.coach_changes.clone();
         if changes.is_empty() {
-            ui.add_space(30.0);
-            ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new(t.text("coach-changes-empty", None)).font(theme::regular(13.0)).color(theme::MUTED));
-            });
+            modkit::empty_note(ui, &t.text("coach-changes-empty", None));
             return;
         }
 

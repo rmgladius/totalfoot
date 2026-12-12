@@ -15,6 +15,8 @@ use crate::{format, motion, theme};
 
 /// The row height of the main screen's table.
 pub const ROW_HEIGHT: f32 = 20.0;
+/// The widest a flexible column (the name) grows.
+const MAX_NAME: f32 = 260.0;
 /// The check box column's width.
 const CHECK_WIDTH: f32 = 24.0;
 
@@ -141,8 +143,16 @@ impl Table<'_> {
         let check = if self.selection.is_some() { CHECK_WIDTH } else { 0.0 };
         let fixed: f32 = self.columns.iter().map(|c| c.width).sum::<f32>() + check;
         let flex = self.columns.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
-        let flex_width = ((ui.available_width() - fixed - 2.0) / flex).max(140.0);
-        let widths: Vec<f32> = self.columns.iter().map(|c| if c.width == 0.0 { flex_width } else { c.width }).collect();
+        let room = ui.available_width() - 2.0;
+        let mut flex_width = ((room - fixed) / flex).max(140.0);
+        // not in the original: on a wide window the name stops at MAX_NAME and the other
+        // columns share the rest, so the table fills its room without one giant column
+        let mut scale = 1.0;
+        if flex_width > MAX_NAME && fixed > check {
+            flex_width = MAX_NAME;
+            scale = (room - check - MAX_NAME * flex) / (fixed - check);
+        }
+        let widths: Vec<f32> = self.columns.iter().map(|c| if c.width == 0.0 { flex_width } else { (c.width * scale).floor() }).collect();
         let total: f32 = widths.iter().sum::<f32>() + check;
         let small = theme::regular(11.0);
 
@@ -369,16 +379,16 @@ impl Standard {
             Standard::Position => vec![Column::new("squad-column-position", 20.0).ascending()],
             Standard::Name => vec![Column::new("squad-column-name", 0.0).ascending()],
             Standard::Side => vec![Column::new("squad-column-side", 20.0).ascending()],
-            Standard::Skills if skills => ATTRIBUTES.iter().map(|&(_, key)| Column::new(key, 34.0)).collect(),
+            Standard::Skills if skills => ATTRIBUTES.iter().map(|&(_, key)| Column::new(key, 30.0)).collect(),
             Standard::Skills | Standard::Strength => vec![Column::new("squad-column-strength", 26.0)],
-            Standard::Energy => vec![Column::new("squad-column-energy", 74.0)],
-            Standard::Salary => vec![Column::new("squad-column-salary", 64.0)],
-            Standard::Value => vec![Column::new(if skills { "squad-column-value" } else { "squad-column-transfer" }, 64.0)],
-            Standard::Goals => vec![Column::new("squad-column-goals", 34.0)],
-            Standard::Traits => vec![Column::new("squad-column-traits", 58.0).ascending()],
-            Standard::Age | Standard::YouthAge => vec![Column::new("squad-column-age", 34.0).ascending()],
-            Standard::CareerGoals => vec![Column::new("squad-column-career-goals", 34.0)],
-            Standard::Assists => vec![Column::new("squad-column-assists", 34.0)],
+            Standard::Energy => vec![Column::new("squad-column-energy", 60.0)],
+            Standard::Salary => vec![Column::new("squad-column-salary", 60.0)],
+            Standard::Value => vec![Column::new(if skills { "squad-column-value" } else { "squad-column-transfer" }, 60.0)],
+            Standard::Goals => vec![Column::new("squad-column-goals", 30.0)],
+            Standard::Traits => vec![Column::new("squad-column-traits", 56.0).ascending()],
+            Standard::Age | Standard::YouthAge => vec![Column::new("squad-column-age", 36.0).ascending()],
+            Standard::CareerGoals => vec![Column::new("squad-column-career-goals", 30.0)],
+            Standard::Assists => vec![Column::new("squad-column-assists", 30.0)],
             Standard::Average => vec![Column::new("squad-column-average", 34.0)],
             Standard::Rating => vec![Column::new("squad-column-rating", 52.0)],
         }

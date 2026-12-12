@@ -24,10 +24,10 @@ use crate::screens::career::CareerScreen;
 use crate::screens::controls;
 use crate::screens::modkit::{Cell, GOLD, GOLD_DARK, table};
 use crate::screens::widgets;
-use crate::{format, motion, theme};
+use crate::{format, glyphs, motion, theme};
 
 /// `LARGURA`, `ALTURA`
-const SIZE: egui::Vec2 = vec2(980.0, 700.0);
+const SIZE: egui::Vec2 = vec2(1180.0, 700.0);
 /// The header's gradient starts in this dark gold.
 const HEADER_GOLD: Color32 = Color32::from_rgb(48, 38, 12);
 
@@ -173,7 +173,11 @@ pub fn window(s: &mut CareerScreen, state: &mut AwardsState, ctx: &egui::Context
                     Tab::TeamOfTheYear => team_tab(ui, t, files, world, state),
                     Tab::Winners => {
                         let rows = winners_rows(t, world);
-                        table(ui, files, "awards-winners", &columns(t, WINNERS_COLUMNS), &rows, false);
+                        if rows.is_empty() {
+                            crate::screens::modkit::empty_note(ui, &t.text("awards-ceremony-winners-empty", None));
+                        } else {
+                            table(ui, files, "awards-winners", &columns(t, WINNERS_COLUMNS), &rows, false);
+                        }
                     }
                     Tab::Clubs => clubs_tab(ui, t, files, world, state),
                     Tab::HallOfFame => hall_tab(ui, t, files, world, &s.career.systems.config, state),
@@ -195,10 +199,12 @@ pub fn window(s: &mut CareerScreen, state: &mut AwardsState, ctx: &egui::Context
     });
 }
 
-/// `cabecalho(Temporada, boolean)`: the Ballon d'Or of the season, the other winners below.
+/// `cabecalho(Temporada, boolean)`: the Ballon d'Or of the season, the other winners below. Not
+/// in the mod: the banner follows the tab, each award with its own leader and icon; the tabs that
+/// are not an award show their title and what they hold.
 fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &AwardsState) {
     let season = &state.season;
-    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 176.0), egui::Sense::hover());
+    let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_HEIGHT), egui::Sense::hover());
     let painter = ui.painter();
     // the gradient from the dark gold to the background, a gold line at the bottom
     let mut mesh = egui::Mesh::default();
@@ -211,21 +217,62 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
     mesh.add_triangle(i, i + 2, i + 3);
     painter.add(egui::Shape::mesh(mesh));
     painter.rect_filled(egui::Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.right_bottom()), 0.0, GOLD_DARK);
-    let ball = egui::Rect::from_min_size(rect.min + vec2(20.0, 26.0), vec2(120.0, 120.0));
-    widgets::paint_jar_image(ui, files, "aicons/bolaouro.png", ball);
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(pos2(ball.right() + 18.0, rect.top() + 14.0), rect.right_bottom() - vec2(20.0, 14.0))));
+    let icon = egui::Rect::from_center_size(pos2(rect.left() + 20.0 + ICON / 2.0, rect.center().y - 1.0), vec2(ICON, ICON));
+    match banner_glyph(state.tab) {
+        None => widgets::paint_jar_image(ui, files, "aicons/bolaouro.png", icon),
+        Some(glyph) => {
+            painter.circle_filled(icon.center(), ICON / 2.0, GOLD_DARK.gamma_multiply(0.35));
+            painter.text(icon.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(ICON * 0.52, theme::icons_family()), GOLD);
+        }
+    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(pos2(icon.right() + 20.0, rect.top() + 14.0), rect.right_bottom() - vec2(20.0, 12.0))));
     let ui = &mut child;
-    ui.spacing_mut().item_spacing.y = 4.0;
-    ui.label(egui::RichText::new(t.text("awards-ceremony-header-title", Some(&args([("year", season.year.to_string())])))).font(theme::bold(15.0)).color(GOLD));
+    ui.spacing_mut().item_spacing.y = 3.0;
+    let year = args([("year", season.year.to_string())]);
+    ui.label(egui::RichText::new(t.text(banner_title(state.tab), Some(&year))).font(theme::bold(15.0)).color(GOLD));
+    let leader: Option<&Candidate> = match state.tab {
+        Tab::BallonDor => season.ballon_dor(1).into_iter().next(),
+        Tab::GoldenShoe => season.golden_shoe(1).into_iter().next(),
+        Tab::GoldenGlove => season.golden_glove(world, 1).into_iter().next(),
+        Tab::GoldenBoy => season.golden_boy(1).into_iter().next(),
+        Tab::CentreBack => season.best_in_role(world, Role::CentreBack, 1).into_iter().next(),
+        Tab::FullBack => season.best_in_role(world, Role::FullBack, 1).into_iter().next(),
+        Tab::Midfielder => season.best_in_role(world, Role::Midfielder, 1).into_iter().next(),
+        Tab::Coach => {
+            ui.label(egui::RichText::new(t.text("awards-banner-coach-detail", None)).font(theme::regular(12.0)).color(theme::MUTED));
+            match state.coaches.first() {
+                Some(c) => {
+                    ui.add_space(2.0);
+                    ui.label(egui::RichText::new(&world.coach(c.coach).name).font(theme::bold(24.0)).color(Color32::WHITE));
+                    let club = world.club(c.club);
+                    ui.horizontal(|ui| {
+                        widgets::flag(ui, files, club.country, 18.0);
+                        ui.add_space(4.0);
+                        ui.label(egui::RichText::new(&club.name).font(theme::regular(14.0)).color(theme::TEXT));
+                    });
+                }
+                None => {
+                    ui.add_space(6.0);
+                    ui.label(egui::RichText::new(t.text("awards-banner-nobody-coach", None)).font(theme::regular(13.0)).color(theme::TEXT));
+                }
+            }
+            return;
+        }
+        tab => {
+            ui.label(egui::RichText::new(t.text(banner_detail(tab), None)).font(theme::regular(13.0)).color(theme::TEXT));
+            return;
+        }
+    };
     let subtitle = if state.announcing { "awards-ceremony-header-announce" } else { "awards-ceremony-header-leader" };
     ui.label(egui::RichText::new(t.text(subtitle, None)).font(theme::regular(12.0)).color(theme::MUTED));
-    let Some(v) = season.ballon_dor(1).into_iter().next() else {
+    let Some(v) = leader else {
         ui.add_space(6.0);
         ui.label(egui::RichText::new(t.text("awards-ceremony-header-nobody", None)).font(theme::regular(13.0)).color(theme::TEXT));
         return;
     };
     let p = world.player(v.player);
-    ui.label(egui::RichText::new(&p.name).font(theme::bold(28.0)).color(Color32::WHITE));
+    ui.add_space(2.0);
+    ui.label(egui::RichText::new(&p.name).font(theme::bold(24.0)).color(Color32::WHITE));
     ui.horizontal(|ui| {
         widgets::flag(ui, files, p.country, 18.0);
         ui.add_space(4.0);
@@ -236,9 +283,19 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
         ("games", v.games.to_string()),
         ("goals", v.goals.to_string()),
         ("assists", v.assists.to_string()),
+        ("clean", v.clean_sheets.to_string()),
+        ("tackles", v.tackles.to_string()),
         ("rating", format::rating_two(t, v.rating)),
     ]);
-    ui.label(egui::RichText::new(t.text("awards-ceremony-header-stats", Some(&stats))).font(theme::bold(13.0)).color(GOLD));
+    let stats_key = match state.tab {
+        Tab::GoldenGlove => "awards-banner-stats-glove",
+        Tab::CentreBack | Tab::FullBack => "awards-banner-stats-defender",
+        _ => "awards-ceremony-header-stats",
+    };
+    ui.label(egui::RichText::new(t.text(stats_key, Some(&stats))).font(theme::bold(13.0)).color(GOLD));
+    if state.tab != Tab::BallonDor {
+        return;
+    }
     let mut others = Vec::new();
     if let Some(c) = season.golden_shoe(1).first() {
         others.push(t.text("awards-ceremony-header-golden-shoe", Some(&args([("player", world.player(c.player).name.clone()), ("goals", c.goals.to_string())]))));
@@ -260,6 +317,57 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
     }
     if !others.is_empty() {
         ui.add(egui::Label::new(egui::RichText::new(others.join("   ·   ")).font(theme::regular(12.0)).color(theme::MUTED)).wrap());
+    }
+}
+
+/// The banner's height and its icon's size.
+const HEADER_HEIGHT: f32 = 150.0;
+const ICON: f32 = 104.0;
+
+/// The banner's icon: the Ballon d'Or's ball from the game's files, the others Phosphor glyphs.
+fn banner_glyph(tab: Tab) -> Option<&'static str> {
+    Some(match tab {
+        Tab::BallonDor => return None,
+        Tab::GoldenShoe => glyphs::BOOT,
+        Tab::GoldenGlove => glyphs::GLOVE,
+        Tab::GoldenBoy => glyphs::STAR,
+        Tab::CentreBack => glyphs::SHIELD,
+        Tab::FullBack => glyphs::RUNNER,
+        Tab::Midfielder => glyphs::SOCCER_BALL,
+        Tab::Coach => glyphs::COACHES,
+        Tab::TeamOfTheYear => glyphs::USERS,
+        Tab::Winners => glyphs::MEDAL,
+        Tab::Clubs => glyphs::CREST,
+        Tab::HallOfFame => glyphs::WORLD_CLASS,
+        Tab::SuperMundial => glyphs::GLOBE,
+    })
+}
+
+fn banner_title(tab: Tab) -> &'static str {
+    match tab {
+        Tab::BallonDor => "awards-ceremony-header-title",
+        Tab::GoldenShoe => "awards-banner-golden-shoe",
+        Tab::GoldenGlove => "awards-banner-golden-glove",
+        Tab::GoldenBoy => "awards-banner-golden-boy",
+        Tab::CentreBack => "awards-banner-centre-back",
+        Tab::FullBack => "awards-banner-full-back",
+        Tab::Midfielder => "awards-banner-midfielder",
+        Tab::Coach => "awards-banner-coach",
+        Tab::TeamOfTheYear => "awards-banner-team-of-year",
+        Tab::Winners => "awards-banner-winners",
+        Tab::Clubs => "awards-banner-clubs",
+        Tab::HallOfFame => "awards-banner-hall-of-fame",
+        Tab::SuperMundial => "awards-banner-super-world-cup",
+    }
+}
+
+fn banner_detail(tab: Tab) -> &'static str {
+    match tab {
+        Tab::TeamOfTheYear => "awards-banner-team-of-year-detail",
+        Tab::Winners => "awards-banner-winners-detail",
+        Tab::Clubs => "awards-banner-clubs-detail",
+        Tab::HallOfFame => "awards-banner-hall-of-fame-detail",
+        _ => "awards-banner-super-world-cup-detail",
     }
 }
 

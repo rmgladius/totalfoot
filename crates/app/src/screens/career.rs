@@ -123,8 +123,8 @@ pub struct CareerScreen {
     simulate_state: simulate::SimulateState,
 }
 
-/// The width of the game's window (`a.eg`).
-const GAME_WIDTH: f32 = 1280.0;
+/// The width of the bar of screens on the left.
+const SIDEBAR: f32 = 188.0;
 
 impl CareerScreen {
     pub fn new(career: Career) -> Self {
@@ -233,11 +233,12 @@ impl CareerScreen {
         self.contract_checks();
         self.fast_forward_step(&ui.ctx().clone(), t);
         self.simulate_step(&ui.ctx().clone(), t);
-        // the game is 1280 wide, centered in a bigger window
-        let side = ((ui.available_width() - GAME_WIDTH) / 2.0).max(0.0) as i8;
-        let toolbar = egui::Frame::new().fill(theme::HEADER).inner_margin(egui::Margin::symmetric(6, 2)).outer_margin(egui::Margin { left: side, right: side, top: 4, bottom: 0 });
-        egui::Panel::top("toolbar").frame(egui::Frame::new().fill(theme::OUTER)).show(ui, |ui| {
-            toolbar.show(ui, |ui| navigation = self.toolbar(ui, t, files));
+        // Not in the original: the screens on a bar down the left side, grouped, instead of the
+        // row of icons along the top; the main screen takes the rest of the window
+        egui::Panel::left("sidebar").resizable(false).exact_size(SIDEBAR).show_separator_line(false).frame(egui::Frame::new().fill(theme::HEADER)).show(ui, |ui| {
+            let rect = ui.max_rect();
+            ui.painter().line_segment([rect.right_top(), rect.right_bottom()], egui::Stroke::new(1.0, theme::BORDER));
+            navigation = self.sidebar(ui, t, files);
         });
         if let Some(outcome) = self.career.finished_save() {
             match &mut self.save_toast {
@@ -262,7 +263,7 @@ impl CareerScreen {
                 });
             });
         }
-        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::OUTER).inner_margin(egui::Margin { left: side, right: side, top: 0, bottom: 8 })).show(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BACKGROUND).inner_margin(12)).show(ui, |ui| {
             home::show(self, ui, t, files);
         });
         newspaper::drain_news(self, t);
@@ -723,21 +724,40 @@ impl CareerScreen {
     }
 
     /// The toolbar in the mod's order: the club, the football world, the newspaper, the game.
-    fn toolbar(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Navigation {
+    /// Not in the original: the screens on a bar down the left (`a.eg`'s toolbar, `BarraPrincipal`,
+    /// grouped): the club's, the competitions' and the football world's, the date on top.
+    fn sidebar(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> Navigation {
         let mut navigation = Navigation::Stay;
         let config = self.career.systems.config.clone();
         let has_club = self.career.human_club().is_some();
         let mine = self.career.human_club();
         let national = self.career.human_national_team().map(|(_, team)| team);
-        let extra = mine.is_some() as usize + national.is_some() as usize;
-        ui.horizontal(|ui| {
-            // the buttons sit side by side, 64 apart, closer on a narrow window so all fit
-            ui.spacing_mut().item_spacing.x = 0.0;
-            let dividers = if extra > 0 { 5.0 } else { 4.0 };
-            let width = ((ui.available_width() - 140.0 - dividers * 17.0) / (18 + extra) as f32).clamp(44.0, 64.0);
-            ui.data_mut(|d| d.insert_temp(egui::Id::unique(TOOL_WIDTH), width));
-            ui.add_space(6.0);
-            let not_yet = t.text("toolbar-not-ported", None);
+        let _ = files;
+        ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+        ui.add_space(14.0);
+        ui.vertical_centered(|ui| {
+            let logo = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).fit_to_exact_size(egui::vec2(148.0, 37.0));
+            ui.add(logo);
+            ui.add_space(8.0);
+            let today = format::date(t, &self.career.runtime.clock, self.career.world.today_millis());
+            ui.label(egui::RichText::new(today).font(theme::bold(13.0)).color(egui::Color32::WHITE));
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                ui.add_space(6.0);
+                if super::updates::toolbar_pill(ui, t) {
+                    self.updates_open = true;
+                }
+            }
+        });
+        ui.add_space(6.0);
+        let not_yet = t.text("toolbar-not-ported", None);
+        // the entries share the room left; on a short window they come closer
+        let entries = 15 + mine.is_some() as usize + national.is_some() as usize + training::available(&self.career.world, mine) as usize + config.on(Switch::Satellites) as usize;
+        let height = ((ui.available_height() - 3.0 * SECTION - 10.0) / entries as f32).clamp(24.0, 32.0);
+        ui.data_mut(|d| d.insert_temp(egui::Id::unique(TOOL_WIDTH), height));
+        egui::ScrollArea::vertical().id_salt("sidebar-scroll").auto_shrink([false, false]).show(ui, |ui| {
+            ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+            nav_section(ui, &t.text("nav-section-club", None));
             // not in the original: the main screen of the human's club and, when he coaches one,
             // of his national team; the one on screen is lit
             if let Some(mine) = mine
@@ -750,10 +770,6 @@ impl CareerScreen {
             {
                 self.show_team(team);
             }
-            if extra > 0 {
-                divider(ui);
-            }
-            // group 1: the club
             if tool_button(ui, t, files, "toolbar-agenda", glyphs::CALENDAR, true, "").clicked() {
                 self.calendar_open = true;
             }
@@ -772,21 +788,16 @@ impl CareerScreen {
             if tool_button(ui, t, files, "toolbar-stadium", glyphs::STADIUM, stadium_club.is_some(), &not_yet).clicked() {
                 self.open_stadium();
             }
-            if config.on(Switch::Satellites) {
-                if tool_button(ui, t, files, "toolbar-satellites", glyphs::SATELLITES, true, "").clicked() {
-                    self.satellites = Some(satellites::SatellitesState::new(self));
-                }
+            if config.on(Switch::Satellites) && tool_button(ui, t, files, "toolbar-satellites", glyphs::SATELLITES, true, "").clicked() {
+                self.satellites = Some(satellites::SatellitesState::new(self));
             }
             if tool_button(ui, t, files, "toolbar-management", glyphs::MANAGEMENT, true, "").clicked() {
                 self.management = Some(management::ManagementState::new());
             }
-            if has_club {
-                if tool_button(ui, t, files, "toolbar-finances", glyphs::FINANCES, true, "").clicked() {
-                    self.finances = Some(finances::FinancesState::new(0));
-                }
+            if has_club && tool_button(ui, t, files, "toolbar-finances", glyphs::FINANCES, true, "").clicked() {
+                self.finances = Some(finances::FinancesState::new(0));
             }
-            divider(ui);
-            // group 2: the football world
+            nav_section(ui, &t.text("nav-section-competitions", None));
             if tool_button(ui, t, files, "toolbar-tables", glyphs::TABLES, true, "").clicked() {
                 self.standings_competition = view::next_match(&self.career.world, self.club)
                     .and_then(|m| self.career.world.game_match(m).competition)
@@ -797,52 +808,14 @@ impl CareerScreen {
                     .unwrap_or(0);
                 self.tables_open = true;
             }
-            if tool_button(ui, t, files, "toolbar-teams", glyphs::TEAMS, true, "").clicked() {
-                self.teams_open = true;
-            }
-            if tool_button(ui, t, files, "toolbar-search", glyphs::SEARCH, true, "").clicked() {
-                self.search_open = true;
-            }
-            // eg.Hz: the coaches' menu
-            let coaches_button = tool_button(ui, t, files, "toolbar-coaches", glyphs::COACHES, true, "");
-            egui::Popup::menu(&coaches_button).show(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                if widgets::menu_entry(ui, &t.text("coaches-menu-ranking", None), true, "") {
-                    self.coaches_state = None;
-                    self.coaches_open = true;
-                    ui.close();
-                }
-                // not in the original: no "Adicionar/remover técnico"; a second human coach is
-                // not handled by the rest of the game (one human club)
-                widgets::menu_separator(ui);
-                if widgets::menu_entry(ui, &t.text("coaches-menu-latest-changes", None), true, "") {
-                    self.coach_changes_open = true;
-                    ui.close();
-                }
-                widgets::menu_separator(ui);
-                // eg.rx(): the trophies of the club's coach
-                let coach = self.career.world.club(self.club).coach;
-                if widgets::menu_entry(ui, &t.text("coaches-menu-trophies", None), coach.is_some(), &not_yet) {
-                    self.coach_trophies = coach;
-                    ui.close();
-                }
-            });
-            if tool_button(ui, t, files, "toolbar-market", glyphs::MARKET, true, "").clicked() {
-                self.market = Some(market::MarketState::new(0));
-            }
             // Prêmios is the mod's awards and Hall of Fame (BolaDeOuro.mostrarHistorico), not the
             // club's trophies, which open from the main screen
             if tool_button(ui, t, files, "toolbar-awards", glyphs::AWARDS, true, "").clicked() {
                 self.open_awards_history();
             }
-            divider(ui);
-            if tool_button(ui, t, files, "toolbar-newspaper", glyphs::NEWSPAPER, true, "").clicked() {
-                self.newspaper_open = true;
-            }
-            divider(ui);
             // eg.HA: the history menu, a separator between every entry
             let history_button = tool_button(ui, t, files, "toolbar-history", glyphs::HISTORY, true, "");
-            egui::Popup::menu(&history_button).show(|ui| {
+            egui::Popup::menu(&history_button).align(egui::RectAlign::RIGHT_START).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 let world = &self.career.world;
                 let mut entries: Vec<(&str, Option<HistoryEntry>)> = vec![
@@ -892,8 +865,49 @@ impl CareerScreen {
                     }
                 }
             });
+            nav_section(ui, &t.text("nav-section-world", None));
+            if tool_button(ui, t, files, "toolbar-teams", glyphs::TEAMS, true, "").clicked() {
+                self.teams_open = true;
+            }
+            if tool_button(ui, t, files, "toolbar-search", glyphs::SEARCH, true, "").clicked() {
+                self.search_open = true;
+            }
+            // eg.Hz: the coaches' menu
+            let coaches_button = tool_button(ui, t, files, "toolbar-coaches", glyphs::COACHES, true, "");
+            egui::Popup::menu(&coaches_button).align(egui::RectAlign::RIGHT_START).show(|ui| {
+                ui.spacing_mut().item_spacing.y = 0.0;
+                if widgets::menu_entry(ui, &t.text("coaches-menu-ranking", None), true, "") {
+                    self.coaches_state = None;
+                    self.coaches_open = true;
+                    ui.close();
+                }
+                // not in the original: no "Adicionar/remover técnico"; a second human coach is
+                // not handled by the rest of the game (one human club)
+                widgets::menu_separator(ui);
+                if widgets::menu_entry(ui, &t.text("coaches-menu-latest-changes", None), true, "") {
+                    self.coach_changes_open = true;
+                    ui.close();
+                }
+                widgets::menu_separator(ui);
+                // eg.rx(): the trophies of the club's coach
+                let coach = self.career.world.club(self.club).coach;
+                if widgets::menu_entry(ui, &t.text("coaches-menu-trophies", None), coach.is_some(), &not_yet) {
+                    self.coach_trophies = coach;
+                    ui.close();
+                }
+            });
+            if tool_button(ui, t, files, "toolbar-market", glyphs::MARKET, true, "").clicked() {
+                self.market = Some(market::MarketState::new(0));
+            }
+            if tool_button(ui, t, files, "toolbar-newspaper", glyphs::NEWSPAPER, true, "").clicked() {
+                self.newspaper_open = true;
+            }
+            ui.add_space(6.0);
+            let rect = ui.available_rect_before_wrap();
+            ui.painter().line_segment([egui::pos2(rect.left() + 14.0, rect.top()), egui::pos2(rect.right() - 14.0, rect.top())], egui::Stroke::new(1.0, theme::BORDER));
+            ui.add_space(6.0);
             let options = tool_button(ui, t, files, "toolbar-options", glyphs::OPTIONS, true, "");
-            egui::Popup::menu(&options).show(|ui| {
+            egui::Popup::menu(&options).align(egui::RectAlign::RIGHT_END).show(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
                 // eg.Hy: Preferências (F3)
                 if widgets::menu_entry(ui, &t.text("options-preferences", None), true, "") {
@@ -923,18 +937,6 @@ impl CareerScreen {
                     navigation = Navigation::CloseCareer;
                 }
             });
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(14.0);
-                let today = format::date(t, &self.career.runtime.clock, self.career.world.today_millis());
-                ui.label(egui::RichText::new(today).font(theme::bold(13.0)).color(egui::Color32::WHITE));
-                #[cfg(not(target_arch = "wasm32"))]
-                {
-                    ui.add_space(12.0);
-                    if super::updates::toolbar_pill(ui, t) {
-                        self.updates_open = true;
-                    }
-                }
-            });
         });
         navigation
     }
@@ -944,7 +946,9 @@ impl CareerScreen {
     /// The day's button: `Escalar Time` for the player's club, or a day of the AI's world. With
     /// a club of the player's, "Próximo jogo" passes the days up to his next match and "Simular
     /// até" up to a day he picks (neither in the original).
-    pub fn play_button(&mut self, ui: &mut egui::Ui, t: &Translator, _files: &GameFiles) {
+    /// Not in the original: the day's buttons side by side at the right of `row`, the day's own
+    /// last and in the accent.
+    pub fn play_button(&mut self, ui: &mut egui::Ui, t: &Translator, _files: &GameFiles, row: egui::Rect) {
         let human = self.career.human_club().is_some();
         let waiting = self.career.human_waiting().is_some();
         let key = if waiting { "home-pick-team" } else { "toolbar-advance" };
@@ -952,24 +956,22 @@ impl CareerScreen {
         let running = self.fast_forward || self.simulate_to.is_some();
         let season_on = human && !self.career.world.game.season_over;
         let skip = season_on && !waiting;
-        // the day's button on its own row; the two that pass several days share the one below
-        let width = ui.available_width();
-        let (day_rect, _) = ui.allocate_exact_size(egui::vec2(width, 36.0), egui::Sense::hover());
-        let (skip_rect, simulate_rect) = if season_on {
-            ui.add_space(2.0);
-            let (row, _) = ui.allocate_exact_size(egui::vec2(width, 32.0), egui::Sense::hover());
-            let count = 1 + skip as usize;
-            let cell = (width - 6.0 * (count - 1) as f32) / count as f32;
-            let at = |i: usize| egui::Rect::from_min_size(row.min + egui::vec2(i as f32 * (cell + 6.0), 0.0), egui::vec2(cell, 32.0));
-            if skip { (Some(at(0)), Some(at(1))) } else { (None, Some(at(0))) }
-        } else {
-            (None, None)
+        let width_of = |ui: &egui::Ui, text: &str| (ui.painter().layout_no_wrap(text.to_owned(), theme::bold(13.0), theme::TEXT).size().x + 58.0).max(128.0);
+        let mut right = row.right();
+        let mut place = |w: f32| {
+            let r = egui::Rect::from_min_max(egui::pos2(right - w, row.top()), egui::pos2(right, row.bottom()));
+            right -= w + 8.0;
+            r
         };
+        let day_rect = place(width_of(ui, &t.text(key, None)).max(150.0));
+        let skip_label = if self.fast_forward { "toolbar-fast-forward-stop" } else { "toolbar-fast-forward" };
+        let skip_rect = skip.then(|| place(width_of(ui, &t.text(skip_label, None))));
+        let simulate_rect = season_on.then(|| place(width_of(ui, &t.text("toolbar-simulate", None))));
         // not in the original: the match waiting is another team's (the club's on the national
         // team's screen, or the other way round): the button stays off and says where to go
         let elsewhere = waiting.then(|| self.career.human_waiting_for(self.club).is_none()).unwrap_or(false);
         let wrong = elsewhere.then(|| self.career.human_waiting().map(|(team, _)| self.other_team_text(t, "play-wrong-team", team, None))).flatten();
-        let day = day_button(ui, day_rect, "play-day", &t.text(key, None), glyphs::LINEUP, enabled && !running && wrong.is_none());
+        let day = day_button(ui, day_rect, "play-day", &t.text(key, None), glyphs::LINEUP, enabled && !running && wrong.is_none(), true);
         let day = if !enabled {
             day.on_hover_text(t.text("advance-human-not-ported", None))
         } else if let Some(text) = &wrong {
@@ -1001,7 +1003,7 @@ impl CareerScreen {
                 let date = format::date(t, &self.career.runtime.clock, self.career.world.game.days[day].date);
                 self.other_team_text(t, "play-wrong-team-next", team, Some(date))
             });
-            let response = day_button(ui, skip_rect, "play-skip", &t.text(label, None), glyphs::SOCCER_BALL, self.simulate_to.is_none() && wrong.is_none());
+            let response = day_button(ui, skip_rect, "play-skip", &t.text(label, None), glyphs::SOCCER_BALL, self.simulate_to.is_none() && wrong.is_none(), false);
             let response = response.on_hover_text(wrong.clone().unwrap_or_else(|| t.text("toolbar-fast-forward-tip", None)));
             if let Some(text) = wrong {
                 if response.clicked() {
@@ -1017,7 +1019,7 @@ impl CareerScreen {
             } else {
                 (t.text("toolbar-simulate", None), t.text("toolbar-simulate-tip", None))
             };
-            let response = day_button(ui, simulate_rect, "play-simulate", &label, glyphs::CALENDAR, !self.fast_forward).on_hover_text(tip);
+            let response = day_button(ui, simulate_rect, "play-simulate", &label, glyphs::CALENDAR, !self.fast_forward, false).on_hover_text(tip);
             if response.clicked() && !self.fast_forward {
                 if self.simulate_to.is_some() {
                     self.simulate_to = None;
@@ -1185,66 +1187,97 @@ impl CareerScreen {
 }
 
 /// A 36-pixel button of the day's row: icon and text centered.
-fn day_button(ui: &mut egui::Ui, rect: egui::Rect, id: &str, text: &str, glyph: &str, enabled: bool) -> egui::Response {
+/// A button of the day's row: its icon and text centered; `primary`, in the accent. Only its
+/// color changes under the mouse.
+fn day_button(ui: &mut egui::Ui, rect: egui::Rect, id: &str, text: &str, glyph: &str, enabled: bool, primary: bool) -> egui::Response {
     let response = ui.interact(rect, ui.make_persistent_id(id), egui::Sense::click());
-    let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
-    let fill = motion::mix(theme::BUTTON, theme::PANEL_HIGH, hover);
-    let stroke = motion::mix(theme::BORDER, theme::ACCENT, hover);
-    ui.painter().rect(rect, 4.0, fill, egui::Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, text));
+    let hover = motion::toward(ui.ctx(), response.id, response.hovered() && enabled, motion::HOVER);
+    let pressed = enabled && response.is_pointer_button_down_on();
+    let (fill, stroke) = if primary && enabled {
+        (if pressed { theme::ACCENT_DOWN } else { motion::mix(theme::ACCENT, theme::ACCENT_HOVER, hover) }, theme::ACCENT)
+    } else {
+        (if pressed { theme::PANEL_HIGH } else { motion::mix(theme::CARD, theme::CARD_HOVER, hover) }, theme::BORDER)
+    };
+    ui.painter().rect(rect, 6.0, fill, egui::Stroke::new(1.0, stroke), egui::StrokeKind::Inside);
     if response.hovered() {
         ui.ctx().set_cursor_icon(if enabled { egui::CursorIcon::PointingHand } else { egui::CursorIcon::NotAllowed });
     }
-    let color = if enabled { theme::TEXT } else { theme::MUTED };
-    let galley = ui.painter().layout_no_wrap(text.to_string(), theme::regular(12.0), color);
-    let icon = 26.0;
-    let total = icon + 6.0 + galley.size().x;
+    let color = if !enabled {
+        theme::MUTED
+    } else if primary {
+        egui::Color32::WHITE
+    } else {
+        theme::TEXT
+    };
+    let galley = ui.painter().layout_no_wrap(text.to_string(), theme::bold(13.0), color);
+    let icon = 18.0;
+    let total = icon + 8.0 + galley.size().x;
     let start = rect.center().x - total / 2.0;
-    widgets::paint_icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(start + icon / 2.0, rect.center().y), egui::vec2(icon, icon) * 0.8), glyph, if enabled { theme::ACCENT } else { theme::MUTED });
-    ui.painter().galley(egui::pos2(start + icon + 6.0, rect.center().y - galley.size().y / 2.0), galley, color);
+    let tint = if !enabled {
+        theme::MUTED
+    } else if primary {
+        egui::Color32::WHITE
+    } else {
+        theme::ACCENT
+    };
+    widgets::paint_icon(ui.painter(), egui::Rect::from_center_size(egui::pos2(start + icon / 2.0, rect.center().y), egui::vec2(icon, icon)), glyph, tint);
+    ui.painter().galley(egui::pos2(start + icon + 8.0, rect.center().y - galley.size().y / 2.0), galley, color);
     response
 }
 
-/// A 64x60 toolbar button: the 35-pixel icon above its text (`BarraPrincipal.padronizar`).
-/// Where the toolbar keeps its buttons' width for the frame.
+/// Where the sidebar keeps its entries' height for the frame.
 const TOOL_WIDTH: &str = "tool-button-width";
+/// The room of a group's title in the sidebar.
+const SECTION: f32 = 28.0;
+
+/// A group's title in the sidebar.
+fn nav_section(ui: &mut egui::Ui, text: &str) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), SECTION), egui::Sense::hover());
+    ui.painter().text(egui::pos2(rect.left() + 18.0, rect.bottom() - 7.0), egui::Align2::LEFT_BOTTOM, text.to_uppercase(), theme::bold(10.5), theme::MUTED);
+}
 
 fn tool_button(ui: &mut egui::Ui, t: &Translator, _files: &GameFiles, key: &str, glyph: &str, enabled: bool, not_ported: &str) -> egui::Response {
     tool_button_lit(ui, t, key, glyph, enabled, not_ported, false)
 }
 
-/// A toolbar button; `lit`, it shows the screen on view: the icon in the accent and a bar under
-/// the name.
+/// An entry of the sidebar: the icon, then its name. `lit`, it shows the screen on view: a soft
+/// fill and an accent mark on its left.
 fn tool_button_lit(ui: &mut egui::Ui, t: &Translator, key: &str, glyph: &str, enabled: bool, not_ported: &str, lit: bool) -> egui::Response {
-    let width = ui.data(|d| d.get_temp::<f32>(egui::Id::unique(TOOL_WIDTH))).unwrap_or(64.0);
-    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 60.0), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
-    // the modern touch: the button lights up and its icon rises a little under the mouse
-    let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
-    if hover > 0.0 {
+    let height = ui.data(|d| d.get_temp::<f32>(egui::Id::unique(TOOL_WIDTH))).unwrap_or(30.0);
+    let (outer, response) = ui.allocate_exact_size(egui::vec2(ui.available_width(), height), if enabled { egui::Sense::click() } else { egui::Sense::hover() });
+    let text = t.text(key, None);
+    response.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, enabled, &text));
+    let rect = outer.shrink2(egui::vec2(8.0, 1.0));
+    let hover = motion::toward(ui.ctx(), response.id, response.hovered() && enabled, motion::HOVER);
+    if lit {
+        ui.painter().rect_filled(rect, 6.0, theme::SELECTION.gamma_multiply(0.55));
+        let mark = egui::Rect::from_min_size(egui::pos2(outer.left(), rect.top() + 5.0), egui::vec2(3.0, rect.height() - 10.0));
+        ui.painter().rect_filled(mark, 1.5, theme::ACCENT);
+    } else if hover > 0.0 {
         ui.painter().rect_filled(rect, 6.0, theme::PANEL_HIGH.gamma_multiply(hover));
     }
     if enabled && response.hovered() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
     }
-    let pressed = if enabled && response.is_pointer_button_down_on() { 0.94 } else { 1.0 };
-    let icon_size = (width * 0.55).min(35.0);
-    let icon_rect = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.top() + 22.0 - 2.0 * hover), egui::vec2(icon_size, icon_size) * pressed);
-    // the icon (Phosphor) in the text color, the accent under the mouse; the screens not ported
-    // yet are dimmed and their tooltip says so
     let tint = if !enabled {
         theme::MUTED.gamma_multiply(0.7)
     } else if lit {
         theme::ACCENT
     } else {
-        motion::mix(theme::TEXT, theme::ACCENT, hover)
+        motion::mix(theme::MUTED, theme::TEXT, hover)
     };
-    widgets::paint_icon(ui.painter(), icon_rect.shrink(icon_size * 0.08), glyph, tint);
-    let color = if enabled { theme::TEXT } else { theme::MUTED };
-    let size = if width < 58.0 { 10.0 } else { 11.0 };
-    ui.painter().with_clip_rect(rect).text(egui::pos2(rect.center().x, rect.bottom() - 9.0), egui::Align2::CENTER_CENTER, t.text(key, None), theme::regular(size), color);
-    if lit {
-        let bar = egui::Rect::from_center_size(egui::pos2(rect.center().x, rect.bottom() - 1.5), egui::vec2(width * 0.5, 3.0));
-        ui.painter().rect_filled(bar, 1.5, theme::ACCENT);
-    }
+    let icon = egui::Rect::from_center_size(egui::pos2(rect.left() + 18.0, rect.center().y), egui::vec2(18.0, 18.0));
+    widgets::paint_icon(ui.painter(), icon, glyph, tint);
+    let color = if !enabled {
+        theme::MUTED
+    } else if lit {
+        egui::Color32::WHITE
+    } else {
+        motion::mix(theme::TEXT, egui::Color32::WHITE, hover)
+    };
+    let font = if lit { theme::bold(13.0) } else { theme::regular(13.0) };
+    ui.painter().with_clip_rect(rect).text(egui::pos2(rect.left() + 38.0, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
     if enabled { response } else { response.on_hover_text(not_ported) }
 }
 
@@ -1263,8 +1296,3 @@ enum HistoryEntry {
     GoldenBall,
 }
 
-/// The 17x44 divider between the groups.
-fn divider(ui: &mut egui::Ui) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(17.0, 44.0), egui::Sense::hover());
-    ui.painter().line_segment([rect.center_top(), rect.center_bottom()], egui::Stroke::new(1.0, theme::BORDER));
-}

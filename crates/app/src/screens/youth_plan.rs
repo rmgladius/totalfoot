@@ -77,11 +77,6 @@ fn action_key(action: YouthPlanAction) -> &'static str {
     }
 }
 
-fn section(ui: &mut egui::Ui, text: &str) {
-    ui.label(egui::RichText::new(text).font(theme::bold(12.0)).color(GOLD));
-    ui.add_space(4.0);
-}
-
 /// A rule's line: its switch, then its text with the rank (or another number) between − and +.
 fn rule(ui: &mut egui::Ui, on: &mut bool, value: &mut i32, min: i32, max: i32, text: &str) -> bool {
     let mut changed = false;
@@ -119,19 +114,15 @@ fn number(ui: &mut egui::Ui, value: &mut i32, min: i32, max: i32, step: i32, tex
 /// Tab 5, "Planejamento": the rules on the left, the suggestions, offers and log on the right.
 pub fn tab_plan(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let club = state.club;
-    let height = ui.available_height() - 20.0;
-    ui.horizontal_top(|ui| {
-        ui.vertical(|ui| {
-            ui.set_width(520.0);
-            ui.set_height(height);
-            rules_panel(s, club, ui, t);
-        });
-        ui.add_space(12.0);
-        ui.vertical(|ui| {
-            ui.set_height(height);
-            suggestions_panel(s, state, club, ui, t, files, height);
-        });
-    });
+    // not in the mod: three blocks that fill the tab, the rules on the left, the suggestions and
+    // the assistant's log on the right
+    let area = modkit::rest(ui, 24.0);
+    let sides = modkit::split_columns(area, &[0.42, 0.0], 12.0);
+    let right = modkit::split_rows(sides[1], &[0.55, 0.0], 12.0);
+    modkit::block(ui, sides[0], Some(&t.text("youth-plan-rules-title", None)), |ui| rules_panel(s, club, ui, t));
+    let (list, projected) = figures(s, state, club);
+    modkit::block(ui, right[0], Some(&t.text("youth-plan-suggestions-title", Some(&args([("count", list.len().to_string())])))), |ui| suggestions_panel(s, state, ui, t, files, &list, &projected));
+    modkit::block(ui, right[1], Some(&t.text("youth-plan-log-title", None)), |ui| log_panel(s, state, ui, t, files));
 }
 
 fn rules_panel(s: &mut CareerScreen, club: ClubId, ui: &mut egui::Ui, t: &Translator) {
@@ -143,7 +134,6 @@ fn rules_panel(s: &mut CareerScreen, club: ClubId, ui: &mut egui::Ui, t: &Transl
         3 => "youth-plan-coordinator-promotes",
         _ => "youth-plan-coordinator-all",
     };
-    section(ui, &t.text("youth-plan-rules-title", None));
     modkit::item(Some(GOLD_DARK), None).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.label(egui::RichText::new(t.text("youth-plan-coordinator", Some(&args([("stars", stars(coordinator))])))).font(theme::bold(13.0)).color(Color32::WHITE));
@@ -198,10 +188,9 @@ fn figures(s: &CareerScreen, state: &mut YouthState, club: ClubId) -> (Vec<Sugge
     (cache.suggestions.clone(), cache.projected.clone())
 }
 
-fn suggestions_panel(s: &mut CareerScreen, state: &mut YouthState, club: ClubId, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, height: f32) {
-    let (list, projected) = figures(s, state, club);
+fn suggestions_panel(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, list: &[Suggestion], projected: &HashMap<PlayerId, i32>) {
+    let list = list.to_vec();
     let world = &s.career.world;
-    section(ui, &t.text("youth-plan-suggestions-title", Some(&args([("count", list.len().to_string())]))));
     let rows: Vec<Vec<Cell>> = list
         .iter()
         .map(|&sug| {
@@ -234,10 +223,10 @@ fn suggestions_panel(s: &mut CareerScreen, state: &mut YouthState, club: ClubId,
             ("youth-plan-column-projected", 110.0),
         ],
     );
-    let table = (height * 0.36).max(90.0);
+    let table = (ui.available_height() - 42.0).max(60.0);
     modkit::select_table(ui, files, "youth-plan-suggestions", &columns, &rows, &mut state.plan.suggestion, table);
-    ui.add_space(4.0);
-    ui.horizontal(|ui| {
+    ui.add_space(8.0);
+    crate::screens::menu::bar(ui, 32.0, |ui| {
         let picked = state.plan.suggestion.and_then(|i| list.get(i).copied());
         if controls::button(ui, &t.text("youth-plan-apply", None), controls::Kind::Primary, picked.is_some()).clicked()
             && let Some(sug) = picked
@@ -256,11 +245,12 @@ fn suggestions_panel(s: &mut CareerScreen, state: &mut YouthState, club: ClubId,
             state.mark_changed();
         }
     });
-    ui.add_space(8.0);
+}
 
+/// What the assistant did, newest first.
+fn log_panel(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let world = &s.career.world;
     let log = &world.mods.youth_plan.log;
-    section(ui, &t.text("youth-plan-log-title", None));
     let rows: Vec<Vec<Cell>> = log
         .iter()
         .rev()
@@ -278,7 +268,11 @@ fn suggestions_panel(s: &mut CareerScreen, state: &mut YouthState, club: ClubId,
         t,
         &[("youth-plan-column-date", 90.0), ("youth-plan-column-event", 190.0), ("youth-plan-column-player", 180.0), ("youth-plan-column-other", 150.0), ("youth-plan-column-value", 80.0)],
     );
-    let rest = (ui.available_height() - 4.0).max(60.0);
+    if rows.is_empty() {
+        modkit::empty_note(ui, &t.text("youth-plan-log-empty", None));
+        return;
+    }
+    let rest = ui.available_height().max(60.0);
     modkit::select_table(ui, files, "youth-plan-log", &columns, &rows, &mut state.plan.log, rest);
 }
 
@@ -292,9 +286,13 @@ pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::U
     let juniors: Vec<PlayerId> = world.club(club).youth_squad.clone();
     let projected = youth_plan::projections(world, club, &juniors.iter().copied().chain(offers.iter().map(|o| o.player)).collect::<Vec<_>>());
     ui.label(egui::RichText::new(t.text("youth-market-intro", None)).font(theme::regular(12.0)).color(theme::MUTED));
-    ui.add_space(6.0);
-
-    section(ui, &t.text("youth-plan-offers-title", Some(&args([("count", offers.len().to_string())]))));
+    ui.add_space(8.0);
+    // not in the mod: the offers on top, the juniors and the bids side by side below, each a block
+    let area = modkit::rest(ui, 24.0);
+    let parts = modkit::split_rows(area, &[if offers.is_empty() { 96.0 } else { 190.0 }, 0.0], 12.0);
+    let below = modkit::split_columns(parts[1], &[0.56, 0.0], 12.0);
+    modkit::block(ui, parts[0], Some(&t.text("youth-plan-offers-title", Some(&args([("count", offers.len().to_string())])))), |ui| {
+    let world = &s.career.world;
     let rows: Vec<Vec<Cell>> = offers
         .iter()
         .map(|o| {
@@ -325,11 +323,12 @@ pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::U
         &[("youth-plan-column-player", 200.0), ("youth-plan-column-age", 50.0), ("youth-plan-column-projected", 110.0), ("youth-plan-column-buyer", 170.0), ("youth-plan-column-fee", 100.0), ("youth-market-column-expires", 90.0)],
     );
     if rows.is_empty() {
-        ui.label(egui::RichText::new(t.text("youth-market-no-offers", None)).font(theme::regular(12.0)).color(theme::MUTED));
+        ui.label(egui::RichText::new(t.text("youth-market-no-offers", None)).font(theme::regular(12.5)).color(theme::MUTED));
     } else {
-        modkit::sorted_select_table(ui, files, "youth-market-offers", &columns, &rows, &keys, &mut state.plan.offer_sort, &mut state.plan.offer, 90.0);
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
+        let height = (ui.available_height() - 42.0).max(40.0);
+        modkit::sorted_select_table(ui, files, "youth-market-offers", &columns, &rows, &keys, &mut state.plan.offer_sort, &mut state.plan.offer, height);
+        ui.add_space(8.0);
+        crate::screens::menu::bar(ui, 32.0, |ui| {
             let picked = state.plan.offer.filter(|&i| i < offers.len());
             for (key, accept) in [("youth-plan-offer-accept", true), ("youth-plan-offer-decline", false)] {
                 if controls::button(ui, &t.text(key, None), if accept { controls::Kind::Primary } else { controls::Kind::Secondary }, picked.is_some()).clicked()
@@ -347,15 +346,12 @@ pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::U
             }
         });
     }
-    ui.add_space(10.0);
+    });
 
-    let half = ((ui.available_height() - 60.0) / 2.0).max(90.0);
-    ui.horizontal_top(|ui| {
+    {
         // the juniors
-        ui.vertical(|ui| {
+        modkit::block(ui, below[0], Some(&t.text("youth-market-juniors-title", Some(&args([("count", juniors.len().to_string())])))), |ui| {
             let world = &s.career.world;
-            ui.set_width((ui.available_width() * 0.55).max(300.0));
-            section(ui, &t.text("youth-market-juniors-title", Some(&args([("count", juniors.len().to_string())]))));
             let rows: Vec<Vec<Cell>> = juniors
                 .iter()
                 .map(|&p| {
@@ -391,12 +387,13 @@ pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::U
                 &[("youth-plan-column-player", 200.0), ("youth-market-column-position", 50.0), ("youth-plan-column-age", 50.0), ("youth-market-column-rating", 60.0), ("youth-plan-column-projected", 100.0), ("youth-market-column-value", 90.0)],
             );
             let before = state.plan.junior;
-            modkit::sorted_select_table(ui, files, "youth-market-juniors", &columns, &rows, &keys, &mut state.plan.junior_sort, &mut state.plan.junior, half * 2.0 - 40.0);
+            let height = (ui.available_height() - 42.0).max(40.0);
+            modkit::sorted_select_table(ui, files, "youth-market-juniors", &columns, &rows, &keys, &mut state.plan.junior_sort, &mut state.plan.junior, height);
             if state.plan.junior != before {
                 state.plan.bids = None;
                 state.plan.bid = None;
             }
-            ui.add_space(4.0);
+            ui.add_space(8.0);
             let picked = state.plan.junior.and_then(|i| juniors.get(i).copied());
             if controls::button(ui, &t.text("youth-market-find", None), controls::Kind::Primary, picked.is_some()).clicked()
                 && let Some(p) = picked
@@ -407,18 +404,19 @@ pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::U
                 state.plan.bid = None;
             }
         });
-        ui.add_space(12.0);
         // the clubs that bid for the junior picked
-        ui.vertical(|ui| {
+        let title = match &state.plan.bids {
+            Some((p, _)) => t.text("youth-market-bids-title", Some(&args([("player", s.career.world.player(*p).name.clone())]))),
+            None => t.text("youth-market-bids-empty-title", None),
+        };
+        modkit::block(ui, below[1], Some(&title), |ui| {
             let world = &s.career.world;
             let Some((p, bids)) = state.plan.bids.clone() else {
-                section(ui, &t.text("youth-market-bids-empty-title", None));
-                ui.label(egui::RichText::new(t.text("youth-market-bids-hint", None)).font(theme::regular(12.0)).color(theme::MUTED));
+                modkit::empty_note(ui, &t.text("youth-market-bids-hint", None));
                 return;
             };
-            section(ui, &t.text("youth-market-bids-title", Some(&args([("player", world.player(p).name.clone())]))));
             if bids.is_empty() {
-                ui.label(egui::RichText::new(t.text("youth-market-no-bids", None)).font(theme::regular(12.0)).color(theme::MUTED));
+                modkit::empty_note(ui, &t.text("youth-market-no-bids", None));
                 return;
             }
             let rows: Vec<Vec<Cell>> = bids
@@ -430,8 +428,9 @@ pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::U
                 .collect();
             let keys: Vec<Vec<SortKey>> = bids.iter().map(|&(c, fee)| vec![SortKey::Text(world.club(c).name.clone()), SortKey::Number(world.club(c).reputation as f64), SortKey::Number(fee as f64)]).collect();
             let columns = modkit::columns(t, &[("youth-market-column-club", 200.0), ("youth-market-column-reputation", 90.0), ("youth-plan-column-fee", 100.0)]);
-            modkit::sorted_select_table(ui, files, "youth-market-bids", &columns, &rows, &keys, &mut state.plan.bid_sort, &mut state.plan.bid, half * 2.0 - 40.0);
-            ui.add_space(4.0);
+            let height = (ui.available_height() - 42.0).max(40.0);
+            modkit::sorted_select_table(ui, files, "youth-market-bids", &columns, &rows, &keys, &mut state.plan.bid_sort, &mut state.plan.bid, height);
+            ui.add_space(8.0);
             let picked = state.plan.bid.and_then(|i| bids.get(i).copied());
             let label = match picked {
                 Some((c, fee)) => t.text("youth-market-sell-to", Some(&args([("club", world.club(c).name.clone()), ("fee", format::money_short(t, fee))]))),
@@ -455,7 +454,7 @@ pub fn tab_market(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::U
                 state.mark_changed();
             }
         });
-    });
+    }
 }
 
 /// Tab 6, "Comissão da base": the four roles, the month's candidates, hiring and firing.
@@ -469,14 +468,15 @@ pub fn tab_staff(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui
     let world = &s.career.world;
     let entry = youth_plan::club_youth(world, club).cloned().unwrap_or_default();
     let mut fire = None;
-    ui.columns(4, |cols| {
+    // not in the mod: the four roles as cards of the same size, the candidates in a block below
+    let area = modkit::rest(ui, 24.0);
+    let parts = modkit::split_rows(area, &[188.0, 0.0], 12.0);
+    let cards = modkit::split_columns(parts[0], &[0.0, 0.0, 0.0, 0.0], 10.0);
+    {
         for (i, role) in YouthRole::ALL.iter().enumerate() {
             let hired = entry.hired(*role).cloned();
             let level = hired.as_ref().map_or(0, |x| x.level);
-            modkit::item(Some(if hired.is_some() { GOLD_DARK } else { theme::BORDER }), None).show(&mut cols[i], |ui| {
-                ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new(t.text(role_key(*role), None).to_uppercase()).font(theme::bold(11.0)).color(GOLD));
-                ui.add_space(4.0);
+            modkit::block(ui, cards[i], Some(&t.text(role_key(*role), None)), |ui| {
                 match &hired {
                     Some(x) => {
                         ui.label(egui::RichText::new(brasfoot_model::brands::staff(x.name)).font(theme::bold(15.0)).color(Color32::WHITE));
@@ -495,19 +495,19 @@ pub fn tab_staff(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui
                     ui.set_min_height(44.0);
                     ui.add(egui::Label::new(egui::RichText::new(t.text(&format!("{}-level-{}", role_key(*role), level.clamp(0, 5)), None)).font(theme::regular(11.0)).color(theme::TEXT)).wrap());
                 });
-                ui.add_space(6.0);
-                if let Some(x) = &hired
-                    && controls::button(ui, &t.text("youth-staff-fire", None), controls::Kind::Secondary, true).clicked()
-                {
-                    fire = Some((*role, brasfoot_model::brands::staff(x.name), x.salary * youth_plan::FIRING_SALARIES));
+                if let Some(x) = &hired {
+                    let at = egui::Rect::from_min_max(egui::pos2(ui.max_rect().left(), ui.max_rect().bottom() - 30.0), ui.max_rect().right_bottom());
+                    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(at).layout(egui::Layout::left_to_right(egui::Align::Center)));
+                    if controls::button(&mut child, &t.text("youth-staff-fire", None), controls::Kind::Secondary, true).clicked() {
+                        fire = Some((*role, brasfoot_model::brands::staff(x.name), x.salary * youth_plan::FIRING_SALARIES));
+                    }
                 }
             });
         }
-    });
-    ui.add_space(10.0);
+    }
     let reputation = world.club(club).reputation;
-    ui.label(egui::RichText::new(t.text("youth-staff-candidates", Some(&args([("wages", format::money_short(t, youth_plan::wages(world, club)))])))).font(theme::bold(12.0)).color(GOLD));
-    ui.add_space(4.0);
+    let title = t.text("youth-staff-candidates", Some(&args([("wages", format::money_short(t, youth_plan::wages(world, club)))])));
+    modkit::block(ui, parts[1], Some(&title), |ui| {
     let rows: Vec<Vec<Cell>> = candidates
         .iter()
         .map(|x| {
@@ -526,9 +526,9 @@ pub fn tab_staff(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui
             ("management-staff-column-accepts", 180.0),
         ],
     );
-    let height = ui.available_height() - 40.0;
+    let height = (ui.available_height() - 42.0).max(40.0);
     modkit::select_table(ui, files, "youth-staff-candidates", &columns, &rows, &mut state.plan.candidate, height);
-    ui.add_space(4.0);
+    ui.add_space(8.0);
     if controls::button(ui, &t.text("youth-staff-hire", None), controls::Kind::Primary, state.plan.candidate.is_some()).clicked()
         && let Some(i) = state.plan.candidate.filter(|&i| i < candidates.len())
     {
@@ -547,6 +547,7 @@ pub fn tab_staff(s: &mut CareerScreen, state: &mut YouthState, ui: &mut egui::Ui
         state.question = Some(modkit::confirm(t.text("youth-tab-staff", None), text));
         state.pending = Some(Pending::HireStaff(i));
     }
+    });
     if let Some((role, name, fine)) = fire {
         state.question = Some(modkit::confirm(t.text("youth-tab-staff", None), t.text("youth-staff-fire-confirm", Some(&args([("name", name), ("fine", format::money_short(t, fine))])))));
         state.pending = Some(Pending::FireStaff(role));

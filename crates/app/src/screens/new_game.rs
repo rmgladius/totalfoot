@@ -655,19 +655,18 @@ impl CoachStep {
         // screen the panels do not stretch over empty space
         let height = (ui.ctx().content_rect().height() - 150.0).clamp(440.0, 640.0);
         if full >= 900.0 {
-            // two columns as tall: the clubs on the left; the coach and the start on the right,
-            // the start's bottom on the clubs' panel's bottom
+            // the clubs on the left; the coach and, under it, the start on the right
             let right_width = 340.0;
             let left_width = full - gap - right_width;
             let top = ui.cursor().min;
             let left = egui::Rect::from_min_size(top, egui::vec2(left_width, height));
             ui.scope_builder(egui::UiBuilder::new().max_rect(left), |ui| self.club_steps(ui, t, files, height));
             let right = egui::Rect::from_min_size(egui::pos2(top.x + left_width + gap, top.y), egui::vec2(right_width, height));
-            start = ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| self.coach_panel(ui, t, files, Some(height))).inner;
+            start = ui.scope_builder(egui::UiBuilder::new().max_rect(right), |ui| self.coach_panel(ui, t, files)).inner;
         } else {
             self.club_steps(ui, t, files, height);
             ui.add_space(gap);
-            start = self.coach_panel(ui, t, files, None);
+            start = self.coach_panel(ui, t, files);
         }
         ui.add_space(24.0);
         if start {
@@ -777,9 +776,8 @@ impl CoachStep {
 
     /// The coach's name and nationality, the club taken and the start. True to start.
     /// With `height`, the start at the bottom of a column that tall.
-    fn coach_panel(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, height: Option<f32>) -> bool {
+    fn coach_panel(&mut self, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) -> bool {
         let mut start = false;
-        let top = ui.cursor().min.y;
         // the club taken
         menu::panel().show(ui, |ui| {
             ui.set_width(ui.available_width());
@@ -845,11 +843,7 @@ impl CoachStep {
         if let Some(e) = &self.error {
             menu::error(ui, e);
         }
-        if let Some(height) = height {
-            let used = ui.cursor().min.y - top;
-            ui.add_space((height - used - 32.0).max(0.0));
-        }
-        // the whole column's width, under the panels
+        // the whole column's width, right under the coach's panel
         ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             let width = ui.available_width();
             if controls::sized_button(ui, &t.text("add-human-coach-button-start", None), controls::Kind::Primary, true, width).clicked() {

@@ -118,7 +118,7 @@ fn header_row(ui: &mut egui::Ui, cells: &[(String, f32)]) {
         let cell = egui::Rect::from_min_size(egui::pos2(x, rect.top()), egui::vec2(width * w, rect.height()));
         x += width * w;
         let (pos, align) = if i == 1 { (egui::pos2(cell.left() + 6.0, cell.center().y), egui::Align2::LEFT_CENTER) } else { (cell.center(), egui::Align2::CENTER_CENTER) };
-        ui.painter().text(pos, align, text, theme::bold(11.0), theme::MUTED);
+        ui.painter().text(pos, align, text, theme::bold(12.0), crate::screens::modkit::GOLD);
     }
 }
 

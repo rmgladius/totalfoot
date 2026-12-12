@@ -5,7 +5,7 @@ use brasfoot_i18n::{Translator, args};
 use brasfoot_model::ids::{ClubId, MatchId, StageId};
 use brasfoot_model::saved::StageKind;
 use brasfoot_model::world::World;
-use eframe::egui::{self, Color32, Stroke};
+use eframe::egui::{self, Color32};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
@@ -14,7 +14,7 @@ use crate::{format, motion, theme, view};
 use crate::screens::controls;
 
 pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, Color32::BLACK));
+    let frame = egui::Frame::new().fill(theme::PANEL);
     motion::dialog(ctx, "tables", open, egui::vec2(953.0, 735.0), frame, |ui, open| body(s, ui, t, files, open));
 }
 

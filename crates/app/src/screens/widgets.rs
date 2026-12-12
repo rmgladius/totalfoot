@@ -417,7 +417,8 @@ pub fn dialog_title(ui: &mut egui::Ui, files: &GameFiles, icon: Option<&str>, ti
 /// `dialog_title` with more after the title (a counter, a status).
 pub fn dialog_title_with(ui: &mut egui::Ui, files: &GameFiles, icon: Option<&str>, title: &str, after: impl FnOnce(&mut egui::Ui)) -> bool {
     let mut close = false;
-    ui.horizontal(|ui| {
+    // a row of fixed height, so the title, the buttons after it and the close button share a center
+    crate::screens::menu::bar(ui, 32.0, |ui| {
         let _ = files;
         if let Some(glyph) = icon {
             icon_glyph(ui, glyph, 24.0, theme::ACCENT);
