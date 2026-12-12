@@ -74,59 +74,65 @@ fn reputation_name(t: &Translator, reputation: i32) -> String {
 }
 
 pub fn window(s: &mut CareerScreen, state: &mut Option<CoachesState>, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
+    let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
+    motion::dialog(ctx, "coach-ranking", open, egui::vec2(1000.0, 660.0), frame, |ui, open| page(s, state, ui, t, files, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn page(s: &mut CareerScreen, state: &mut Option<CoachesState>, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
     let own = s.career.world.club(s.club).coach;
     let state = state.get_or_insert_with(|| CoachesState::new(&s.career.world, own));
-    let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     let mut gallery = None;
-    motion::dialog(ctx, "coach-ranking", open, egui::vec2(1000.0, 660.0), frame, |ui, open| {
+    if let Some(open) = open {
         if widgets::dialog_title(ui, files, Some(glyphs::COACHES), &t.text("coach-ranking-title", None)) {
             *open = false;
         }
-        let world = &s.career.world;
-        let mut changed = false;
-        menu::bar(ui, 32.0, |ui| {
-            let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
-            egui::ComboBox::from_id_salt("coach-country").width(220.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
-                changed |= ui.selectable_value(&mut state.country, None, t.text("coach-ranking-combo-international", None)).clicked();
-                for (i, &k) in world.game.league_countries.iter().enumerate() {
-                    let code = world.country(k).country;
-                    ui.horizontal(|ui| {
-                        widgets::flag(ui, files, code, 16.0);
-                        changed |= ui.selectable_value(&mut state.country, Some(i), country_name(t, code)).clicked();
-                    });
-                }
-            });
-            ui.add_space(12.0);
-            let modes = [t.text("coach-ranking-mode-points", None), t.text("coach-ranking-mode-reputation", None), t.text("coach-ranking-mode-prestige", None)];
-            if let Some(m) = controls::segmented(ui, &modes, state.mode) {
-                state.mode = m;
-                changed = true;
+    }
+    let world = &s.career.world;
+    let mut changed = false;
+    menu::bar(ui, 32.0, |ui| {
+        let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
+        egui::ComboBox::from_id_salt("coach-country").width(220.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
+            changed |= ui.selectable_value(&mut state.country, None, t.text("coach-ranking-combo-international", None)).clicked();
+            for (i, &k) in world.game.league_countries.iter().enumerate() {
+                let code = world.country(k).country;
+                ui.horizontal(|ui| {
+                    widgets::flag(ui, files, code, 16.0);
+                    changed |= ui.selectable_value(&mut state.country, Some(i), country_name(t, code)).clicked();
+                });
             }
         });
-        ui.add_space(10.0);
-        let list = listed(world, state);
-        // AR() picks the first row after a change of country or mode
-        if changed {
-            state.selected = list.first().copied();
-            state.scroll_to_selected = true;
+        ui.add_space(12.0);
+        let modes = [t.text("coach-ranking-mode-points", None), t.text("coach-ranking-mode-reputation", None), t.text("coach-ranking-mode-prestige", None)];
+        if let Some(m) = controls::segmented(ui, &modes, state.mode) {
+            state.mode = m;
+            changed = true;
         }
-        if state.selected.is_none_or(|c| !list.contains(&c)) && !changed {
-            state.selected = state.selected.filter(|c| list.contains(c)).or(list.first().copied());
-        }
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(470.0);
-                ranking(world, state, &list, ui, t);
-            });
-            ui.add_space(14.0);
-            ui.vertical(|ui| {
-                ui.set_width(ui.available_width());
-                if let Some(c) = state.selected
-                    && details(world, c, prestige_of(state, c), ui, t, files)
-                {
-                    gallery = Some(c);
-                }
-            });
+    });
+    ui.add_space(10.0);
+    let list = listed(world, state);
+    // AR() picks the first row after a change of country or mode
+    if changed {
+        state.selected = list.first().copied();
+        state.scroll_to_selected = true;
+    }
+    if state.selected.is_none_or(|c| !list.contains(&c)) && !changed {
+        state.selected = state.selected.filter(|c| list.contains(c)).or(list.first().copied());
+    }
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(470.0);
+            ranking(world, state, &list, ui, t);
+        });
+        ui.add_space(14.0);
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            if let Some(c) = state.selected
+                && details(world, c, prestige_of(state, c), ui, t, files)
+            {
+                gallery = Some(c);
+            }
         });
     });
     if gallery.is_some() {
@@ -425,63 +431,63 @@ pub fn add_remove_window(
 }
 
 /// The latest coach changes window (`a.hC`).
-pub fn changes_window(
-    s: &mut CareerScreen,
-    ctx: &egui::Context,
-    t: &Translator,
-    files: &GameFiles,
-    open: &mut bool,
-) {
+pub fn changes_window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     // not in the original: an empty list gets a small window
     let size = if s.career.world.game.coach_changes.is_empty() { egui::vec2(560.0, 150.0) } else { egui::vec2(680.0, 480.0) };
-    motion::dialog(ctx, "coach-changes-dialog", open, size, frame, |ui, open| {
+    motion::dialog(ctx, "coach-changes-dialog", open, size, frame, |ui, open| changes_page(s, ui, t, files, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn changes_page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
+    if let Some(open) = open {
         if widgets::dialog_title(ui, files, None, &t.text("coach-changes-title", None)) {
             *open = false;
         }
-        ui.add_space(8.0);
-        let changes = s.career.world.game.coach_changes.clone();
-        if changes.is_empty() {
-            modkit::empty_note(ui, &t.text("coach-changes-empty", None));
-            return;
-        }
+    }
+    ui.add_space(8.0);
+    let changes = s.career.world.game.coach_changes.clone();
+    if changes.is_empty() {
+        modkit::empty_note(ui, &t.text("coach-changes-empty", None));
+        return;
+    }
 
-        ui.horizontal(|ui| {
-            ui.label(egui::RichText::new(t.text("coach-changes-column-date", None)).font(theme::bold(12.0)).color(theme::MUTED));
-            ui.add_space(30.0);
-            ui.label(egui::RichText::new(t.text("coach-changes-column-club", None)).font(theme::bold(12.0)).color(theme::MUTED));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.add_space(10.0);
-                ui.label(egui::RichText::new(t.text("coach-changes-column-in", None)).font(theme::bold(12.0)).color(theme::MUTED));
-                ui.add_space(60.0);
-                ui.label(egui::RichText::new(t.text("coach-changes-column-out", None)).font(theme::bold(12.0)).color(theme::MUTED));
-            });
+    ui.horizontal(|ui| {
+        ui.label(egui::RichText::new(t.text("coach-changes-column-date", None)).font(theme::bold(12.0)).color(theme::MUTED));
+        ui.add_space(30.0);
+        ui.label(egui::RichText::new(t.text("coach-changes-column-club", None)).font(theme::bold(12.0)).color(theme::MUTED));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.add_space(10.0);
+            ui.label(egui::RichText::new(t.text("coach-changes-column-in", None)).font(theme::bold(12.0)).color(theme::MUTED));
+            ui.add_space(60.0);
+            ui.label(egui::RichText::new(t.text("coach-changes-column-out", None)).font(theme::bold(12.0)).color(theme::MUTED));
         });
-        ui.separator();
+    });
+    ui.separator();
 
-        egui::ScrollArea::vertical().show(ui, |ui| {
-            for (i, c) in changes.iter().rev().enumerate() {
-                let club_name = s.career.world.club_by_game_id(c.club_id).map(|k| s.career.world.club(k).name.clone()).unwrap_or_default();
-                let coach_out = c.coach_out.map(|id| s.career.world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
-                let coach_in = c.coach_in.map(|id| s.career.world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
-                let date_str = crate::format::date(t, &s.career.runtime.clock, c.date);
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for (i, c) in changes.iter().rev().enumerate() {
+            let club_name = s.career.world.club_by_game_id(c.club_id).map(|k| s.career.world.club(k).name.clone()).unwrap_or_default();
+            let coach_out = c.coach_out.map(|id| s.career.world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
+            let coach_in = c.coach_in.map(|id| s.career.world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
+            let date_str = crate::format::date(t, &s.career.runtime.clock, c.date);
 
-                let bg = if i % 2 == 1 { theme::ROW_ALT } else { egui::Color32::TRANSPARENT };
-                egui::Frame::new().fill(bg).inner_margin(egui::Margin::symmetric(4, 4)).show(ui, |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new(date_str).font(theme::regular(12.0)).color(theme::MUTED));
-                        ui.add_space(20.0);
-                        ui.label(egui::RichText::new(club_name).font(theme::bold(13.0)).color(egui::Color32::WHITE));
+            let bg = if i % 2 == 1 { theme::ROW_ALT } else { egui::Color32::TRANSPARENT };
+            egui::Frame::new().fill(bg).inner_margin(egui::Margin::symmetric(4, 4)).show(ui, |ui| {
+                ui.horizontal(|ui| {
+                    ui.label(egui::RichText::new(date_str).font(theme::regular(12.0)).color(theme::MUTED));
+                    ui.add_space(20.0);
+                    ui.label(egui::RichText::new(club_name).font(theme::bold(13.0)).color(egui::Color32::WHITE));
 
-                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            ui.add_space(10.0);
-                            ui.label(egui::RichText::new(coach_in).font(theme::regular(12.5)).color(theme::GOOD));
-                            ui.add_space(40.0);
-                            ui.label(egui::RichText::new(coach_out).font(theme::regular(12.5)).color(theme::WARN));
-                        });
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.add_space(10.0);
+                        ui.label(egui::RichText::new(coach_in).font(theme::regular(12.5)).color(theme::GOOD));
+                        ui.add_space(40.0);
+                        ui.label(egui::RichText::new(coach_out).font(theme::regular(12.5)).color(theme::WARN));
                     });
                 });
-            }
-        });
+            });
+        }
     });
 }

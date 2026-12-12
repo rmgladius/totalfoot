@@ -83,6 +83,8 @@ pub struct CareerScreen {
     pub trophies_open: bool,
     pub trophies_club: Option<ClubId>,
     pub coach_trophies: Option<brasfoot_model::ids::CoachId>,
+    /// Not in the original: the Técnicos or História window, its screens as tabs.
+    pub hub: Option<super::hub::HubState>,
     pub viewed_club: Option<ClubId>,
     pub teams_selected_player: Option<PlayerId>,
     pub teams_player_tab: usize,
@@ -194,6 +196,7 @@ impl CareerScreen {
             trophies_open: false,
             trophies_club: None,
             coach_trophies: None,
+            hub: None,
             viewed_club: None,
             teams_selected_player: None,
             teams_player_tab: 0,
@@ -557,6 +560,13 @@ impl CareerScreen {
             self.add_coach_state = state;
             self.add_coach_open = open;
         }
+        if let Some(mut state) = self.hub.take() {
+            let mut open = true;
+            super::hub::window(self, &mut state, &ctx, t, files, &mut open);
+            if open {
+                self.hub = Some(state);
+            }
+        }
         let mut open = self.trophies_open;
         if open {
             let club = self.trophies_club.unwrap_or(self.club);
@@ -715,12 +725,17 @@ impl CareerScreen {
 
     /// `eg.rh()`: the head-to-head of the club and its next opponent.
     pub fn open_head_to_head(&mut self) {
+        self.head_to_head = Some(self.head_to_head_state());
+    }
+
+    /// The head-to-head of the team on screen with its next opponent.
+    pub fn head_to_head_state(&self) -> head_to_head::HeadToHeadState {
         let world = &self.career.world;
         let rival = view::next_match(world, self.club).and_then(|m| {
             let g = world.game_match(m);
             if g.home == Some(self.club) { g.away } else { g.home }
         });
-        self.head_to_head = Some(head_to_head::HeadToHeadState::new(self.club, rival));
+        head_to_head::HeadToHeadState::new(self.club, rival)
     }
 
     /// The toolbar in the mod's order: the club, the football world, the newspaper, the game.
@@ -812,58 +827,12 @@ impl CareerScreen {
             if tool_button(ui, t, files, "toolbar-awards", glyphs::AWARDS, true, "").clicked() {
                 self.open_awards_history();
             }
-            // eg.HA: the history menu, a separator between every entry
-            let history_button = tool_button(ui, t, files, "toolbar-history", glyphs::HISTORY, true, "");
-            egui::Popup::menu(&history_button).align(egui::RectAlign::RIGHT_START).show(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                let world = &self.career.world;
-                let mut entries: Vec<(&str, Option<HistoryEntry>)> = vec![
-                    ("history-menu-champions", Some(HistoryEntry::Champions)),
-                    ("history-menu-club-ranking", Some(HistoryEntry::ClubRanking)),
-                ];
-                if world.game.plays_all_national_teams {
-                    entries.push(("history-menu-national-ranking", Some(HistoryEntry::NationalRanking)));
-                }
-                entries.push(("history-menu-top-scorers", Some(HistoryEntry::Scorers)));
-                entries.push(("history-menu-assists", Some(HistoryEntry::Assists)));
-                if has_club {
-                    entries.push(("history-menu-trophies", Some(HistoryEntry::Trophies)));
-                }
-                entries.push(("history-menu-team-of-round", Some(HistoryEntry::TeamOfRound)));
-                entries.push(("history-menu-team-of-year", Some(HistoryEntry::TeamOfYear)));
-                entries.push(("history-menu-golden-ball", Some(HistoryEntry::GoldenBall)));
-                entries.push(("history-menu-transfers", Some(HistoryEntry::Transfers)));
-                entries.push(("history-menu-head-to-head", Some(HistoryEntry::HeadToHead)));
-                for (i, (key, entry)) in entries.into_iter().enumerate() {
-                    if i > 0 {
-                        widgets::menu_separator(ui);
-                    }
-                    if widgets::menu_entry(ui, &t.text(key, None), entry.is_some(), &not_yet) {
-                        match entry {
-                            Some(HistoryEntry::Trophies) => {
-                                self.trophies_club = self.career.human_club();
-                                self.trophies_open = true;
-                            }
-                            Some(HistoryEntry::Transfers) => {
-                                self.history_club = None;
-                                self.history_from = None;
-                                self.history_open = true;
-                            }
-                            Some(HistoryEntry::HeadToHead) => self.open_head_to_head(),
-                            Some(HistoryEntry::TeamOfRound) => self.team_of_round = Some(team_of_round::TeamOfRoundState::new(&self.career.world, self.club, false)),
-                            Some(HistoryEntry::TeamOfYear) => self.team_of_round = Some(team_of_round::TeamOfRoundState::new(&self.career.world, self.club, true)),
-                            Some(HistoryEntry::ClubRanking) => self.club_ranking = Some(Default::default()),
-                            Some(HistoryEntry::NationalRanking) => self.club_ranking = Some(club_ranking::ClubRankingState { national: true, ..Default::default() }),
-                            Some(HistoryEntry::Champions) => self.champions = Some(champions::ChampionsState::new(&self.career.world)),
-                            Some(HistoryEntry::GoldenBall) => self.open_awards_history(),
-                            Some(HistoryEntry::Scorers) => self.leaders = Some(leaders::LeadersState::new(&self.career.world, leaders::Board::Scorers, self.club)),
-                            Some(HistoryEntry::Assists) => self.leaders = Some(leaders::LeadersState::new(&self.career.world, leaders::Board::Assists, self.club)),
-                            None => {}
-                        }
-                        ui.close();
-                    }
-                }
-            });
+            // eg.HA: the history menu; not in the original, one window with its screens as tabs
+            if tool_button(ui, t, files, "toolbar-history", glyphs::HISTORY, true, "").clicked() {
+                self.history_club = None;
+                self.history_from = None;
+                self.hub = Some(super::hub::HubState::new(super::hub::Hub::History));
+            }
             nav_section(ui, &t.text("nav-section-world", None));
             if tool_button(ui, t, files, "toolbar-teams", glyphs::TEAMS, true, "").clicked() {
                 self.teams_open = true;
@@ -871,30 +840,12 @@ impl CareerScreen {
             if tool_button(ui, t, files, "toolbar-search", glyphs::SEARCH, true, "").clicked() {
                 self.search_open = true;
             }
-            // eg.Hz: the coaches' menu
-            let coaches_button = tool_button(ui, t, files, "toolbar-coaches", glyphs::COACHES, true, "");
-            egui::Popup::menu(&coaches_button).align(egui::RectAlign::RIGHT_START).show(|ui| {
-                ui.spacing_mut().item_spacing.y = 0.0;
-                if widgets::menu_entry(ui, &t.text("coaches-menu-ranking", None), true, "") {
-                    self.coaches_state = None;
-                    self.coaches_open = true;
-                    ui.close();
-                }
-                // not in the original: no "Adicionar/remover técnico"; a second human coach is
-                // not handled by the rest of the game (one human club)
-                widgets::menu_separator(ui);
-                if widgets::menu_entry(ui, &t.text("coaches-menu-latest-changes", None), true, "") {
-                    self.coach_changes_open = true;
-                    ui.close();
-                }
-                widgets::menu_separator(ui);
-                // eg.rx(): the trophies of the club's coach
-                let coach = self.career.world.club(self.club).coach;
-                if widgets::menu_entry(ui, &t.text("coaches-menu-trophies", None), coach.is_some(), &not_yet) {
-                    self.coach_trophies = coach;
-                    ui.close();
-                }
-            });
+            // eg.Hz: the coaches' menu; not in the original, one window with its screens as tabs
+            // (no "Adicionar/remover técnico": a second human coach is not handled by the rest of
+            // the game)
+            if tool_button(ui, t, files, "toolbar-coaches", glyphs::COACHES, true, "").clicked() {
+                self.hub = Some(super::hub::HubState::new(super::hub::Hub::Coaches));
+            }
             if tool_button(ui, t, files, "toolbar-market", glyphs::MARKET, true, "").clicked() {
                 self.market = Some(market::MarketState::new(0));
             }
@@ -1280,19 +1231,3 @@ fn tool_button_lit(ui: &mut egui::Ui, t: &Translator, key: &str, glyph: &str, en
     ui.painter().with_clip_rect(rect).text(egui::pos2(rect.left() + 38.0, rect.center().y), egui::Align2::LEFT_CENTER, text, font, color);
     if enabled { response } else { response.on_hover_text(not_ported) }
 }
-
-/// The entries of the history menu that open a screen already ported.
-enum HistoryEntry {
-    Trophies,
-    Transfers,
-    Scorers,
-    Assists,
-    Champions,
-    ClubRanking,
-    HeadToHead,
-    TeamOfRound,
-    TeamOfYear,
-    NationalRanking,
-    GoldenBall,
-}
-

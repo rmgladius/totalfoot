@@ -101,45 +101,51 @@ fn rows(world: &World, state: &LeadersState) -> Vec<Row> {
 
 pub fn window(s: &mut CareerScreen, state: &mut LeadersState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
+    motion::dialog(ctx, "leaders", open, egui::vec2(760.0, 640.0), frame, |ui, open| page(s, state, ui, t, files, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn page(s: &mut CareerScreen, state: &mut LeadersState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
     let world = &s.career.world;
-    motion::dialog(ctx, "leaders", open, egui::vec2(760.0, 640.0), frame, |ui, open| {
+    if let Some(open) = open {
         let title = if state.board == Board::Scorers { "top-scorers-title" } else { "assists-title" };
         let icon = if state.board == Board::Scorers { crate::glyphs::SOCCER_BALL } else { crate::glyphs::RUNNER };
         if widgets::dialog_title(ui, files, Some(icon), &t.text(title, None)) {
             *open = false;
         }
-        crate::screens::menu::bar(ui, 32.0, |ui| match state.board {
-            Board::Scorers => {
-                let shown = state.competition.map(|c| widgets::competition_name(t, world, c)).unwrap_or_else(|| t.text("top-scorers-button-all-time", None));
-                let choices = view::competitions(world);
-                if let Some(c) = widgets::competition_picker(ui, t, files, world, "scorers-competition", 320.0, state.competition, shown, &choices) {
-                    state.competition = Some(c);
-                }
-                ui.add_space(10.0);
-                // "Melhores de sempre de todas competições"
-                if controls::button(ui, &t.text("top-scorers-button-all-time", None), controls::Kind::Secondary, state.competition.is_some()).clicked() {
-                    state.competition = None;
-                }
+    }
+    crate::screens::menu::bar(ui, 32.0, |ui| match state.board {
+        Board::Scorers => {
+            let shown = state.competition.map(|c| widgets::competition_name(t, world, c)).unwrap_or_else(|| t.text("top-scorers-button-all-time", None));
+            let choices = view::competitions(world);
+            if let Some(c) = widgets::competition_picker(ui, t, files, world, "scorers-competition", 320.0, state.competition, shown, &choices) {
+                state.competition = Some(c);
             }
-            Board::Assists => {
-                let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
-                egui::ComboBox::from_id_salt("assists-country").width(240.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
-                    ui.selectable_value(&mut state.country, None, t.text("coach-ranking-combo-international", None));
-                    for (i, &k) in world.game.league_countries.iter().enumerate() {
-                        let code = world.country(k).country;
-                        ui.horizontal(|ui| {
-                            widgets::flag(ui, files, code, 16.0);
-                            ui.selectable_value(&mut state.country, Some(i), country_name(t, code));
-                        });
-                    }
-                });
+            ui.add_space(10.0);
+            // "Melhores de sempre de todas competições"
+            if controls::button(ui, &t.text("top-scorers-button-all-time", None), controls::Kind::Secondary, state.competition.is_some()).clicked() {
+                state.competition = None;
             }
-        });
-        ui.add_space(10.0);
-        let list = rows(world, state);
-        let count_key = if state.board == Board::Scorers { "top-scorers-column-goals" } else { "assists-column-assists" };
-        table(ui, t, files, world, &list, count_key);
+        }
+        Board::Assists => {
+            let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
+            egui::ComboBox::from_id_salt("assists-country").width(240.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
+                ui.selectable_value(&mut state.country, None, t.text("coach-ranking-combo-international", None));
+                for (i, &k) in world.game.league_countries.iter().enumerate() {
+                    let code = world.country(k).country;
+                    ui.horizontal(|ui| {
+                        widgets::flag(ui, files, code, 16.0);
+                        ui.selectable_value(&mut state.country, Some(i), country_name(t, code));
+                    });
+                }
+            });
+        }
     });
+    ui.add_space(10.0);
+    let list = rows(world, state);
+    let count_key = if state.board == Board::Scorers { "top-scorers-column-goals" } else { "assists-column-assists" };
+    table(ui, t, files, world, &list, count_key);
 }
 
 fn table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, list: &[Row], count_key: &str) {

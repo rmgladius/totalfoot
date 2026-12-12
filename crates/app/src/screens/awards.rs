@@ -218,13 +218,8 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
     painter.add(egui::Shape::mesh(mesh));
     painter.rect_filled(egui::Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.right_bottom()), 0.0, GOLD_DARK);
     let icon = egui::Rect::from_center_size(pos2(rect.left() + 20.0 + ICON / 2.0, rect.center().y - 1.0), vec2(ICON, ICON));
-    match banner_glyph(state.tab) {
-        None => widgets::paint_jar_image(ui, files, "aicons/bolaouro.png", icon),
-        Some(glyph) => {
-            painter.circle_filled(icon.center(), ICON / 2.0, GOLD_DARK.gamma_multiply(0.35));
-            painter.text(icon.center(), egui::Align2::CENTER_CENTER, glyph, egui::FontId::new(ICON * 0.52, theme::icons_family()), GOLD);
-        }
-    }
+    painter.circle_filled(icon.center(), ICON / 2.0, GOLD_DARK.gamma_multiply(0.35));
+    painter.text(icon.center(), egui::Align2::CENTER_CENTER, banner_glyph(state.tab), egui::FontId::new(ICON * 0.52, theme::icons_family()), GOLD);
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(pos2(icon.right() + 20.0, rect.top() + 14.0), rect.right_bottom() - vec2(20.0, 12.0))));
     let ui = &mut child;
     ui.spacing_mut().item_spacing.y = 3.0;
@@ -324,23 +319,24 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
 const HEADER_HEIGHT: f32 = 150.0;
 const ICON: f32 = 104.0;
 
-/// The banner's icon: the Ballon d'Or's ball from the game's files, the others Phosphor glyphs.
-fn banner_glyph(tab: Tab) -> Option<&'static str> {
-    Some(match tab {
-        Tab::BallonDor => return None,
+/// The banner's icon, a Phosphor glyph in the gold circle (the Ballon d'Or's too, not the
+/// picture of the game's files).
+fn banner_glyph(tab: Tab) -> &'static str {
+    match tab {
+        Tab::BallonDor => glyphs::SOCCER_BALL,
         Tab::GoldenShoe => glyphs::BOOT,
         Tab::GoldenGlove => glyphs::GLOVE,
         Tab::GoldenBoy => glyphs::STAR,
         Tab::CentreBack => glyphs::SHIELD,
         Tab::FullBack => glyphs::RUNNER,
-        Tab::Midfielder => glyphs::SOCCER_BALL,
+        Tab::Midfielder => glyphs::COMPASS,
         Tab::Coach => glyphs::COACHES,
         Tab::TeamOfTheYear => glyphs::USERS,
         Tab::Winners => glyphs::MEDAL,
         Tab::Clubs => glyphs::CREST,
         Tab::HallOfFame => glyphs::WORLD_CLASS,
         Tab::SuperMundial => glyphs::GLOBE,
-    })
+    }
 }
 
 fn banner_title(tab: Tab) -> &'static str {

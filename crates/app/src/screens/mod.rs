@@ -23,6 +23,7 @@ pub mod form;
 pub mod friendlies;
 pub mod head_to_head;
 pub mod history;
+pub mod hub;
 pub mod home;
 pub mod leaders;
 pub mod lineup;

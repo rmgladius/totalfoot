@@ -93,6 +93,8 @@ pub const CALL_UP: &str = "\u{E4D0}";
 pub const DROP_PLAYER: &str = "\u{E4CE}";
 /// Phosphor `soccer-ball`
 pub const SOCCER_BALL: &str = "\u{E716}";
+/// Phosphor `compass`: the Midfielder of the Year, who points the way
+pub const COMPASS: &str = "\u{E1C8}";
 /// Phosphor `arrow-fat-up`
 pub const PROMOTED: &str = "\u{E52E}";
 /// Phosphor `arrow-fat-down`

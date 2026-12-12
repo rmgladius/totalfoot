@@ -107,56 +107,62 @@ fn kind_name(t: &Translator, kind: usize, country: i32) -> String {
 
 pub fn window(s: &mut CareerScreen, state: &mut ClubRankingState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
+    motion::dialog(ctx, "club-ranking", open, egui::vec2(960.0, 640.0), frame, |ui, open| page(s, state, ui, t, files, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn page(s: &mut CareerScreen, state: &mut ClubRankingState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
     let mut gallery = None;
-    motion::dialog(ctx, "club-ranking", open, egui::vec2(960.0, 640.0), frame, |ui, open| {
-        let world = &s.career.world;
+    let world = &s.career.world;
+    if let Some(open) = open {
         let title = t.text(if state.national { "club-ranking-title-national" } else { "club-ranking-title" }, None);
         if widgets::dialog_title(ui, files, Some(crate::glyphs::TROPHY), &title) {
             *open = false;
         }
-        let mut changed = false;
-        menu::bar(ui, 32.0, |ui| {
-            if !state.national {
-                let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
-                egui::ComboBox::from_id_salt("club-ranking-country").width(220.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
-                    changed |= ui.selectable_value(&mut state.country, None, t.text("coach-ranking-combo-international", None)).clicked();
-                    for (i, &k) in world.game.league_countries.iter().enumerate() {
-                        let code = world.country(k).country;
-                        ui.horizontal(|ui| {
-                            widgets::flag(ui, files, code, 16.0);
-                            changed |= ui.selectable_value(&mut state.country, Some(i), country_name(t, code)).clicked();
-                        });
-                    }
-                });
-                ui.add_space(12.0);
-            }
-            let modes = [t.text("club-ranking-mode-reputation", None), t.text("club-ranking-mode-points", None), t.text("club-ranking-mode-placing", None)];
-            if let Some(m) = controls::segmented(ui, &modes, state.mode) {
-                state.mode = m;
-                changed = true;
-            }
-        });
-        ui.add_space(10.0);
-        let list = listed(world, state);
-        // dw() picks the first row
-        if changed || state.selected.is_none_or(|c| !list.iter().any(|(x, _)| *x == c)) {
-            state.selected = list.first().map(|(c, _)| *c);
-        }
-        let height = ui.available_height();
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_width(460.0);
-                ranking(ui, t, files, world, state, &list, height);
-            });
-            ui.add_space(14.0);
-            ui.vertical(|ui| {
-                ui.set_width(ui.available_width());
-                if let Some(c) = state.selected
-                    && details(ui, t, files, world, state.mode, c)
-                {
-                    gallery = Some(c);
+    }
+    let mut changed = false;
+    menu::bar(ui, 32.0, |ui| {
+        if !state.national {
+            let shown = state.country.map(|i| country_name(t, world.country(world.game.league_countries[i]).country)).unwrap_or_else(|| t.text("coach-ranking-combo-international", None));
+            egui::ComboBox::from_id_salt("club-ranking-country").width(220.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
+                changed |= ui.selectable_value(&mut state.country, None, t.text("coach-ranking-combo-international", None)).clicked();
+                for (i, &k) in world.game.league_countries.iter().enumerate() {
+                    let code = world.country(k).country;
+                    ui.horizontal(|ui| {
+                        widgets::flag(ui, files, code, 16.0);
+                        changed |= ui.selectable_value(&mut state.country, Some(i), country_name(t, code)).clicked();
+                    });
                 }
             });
+            ui.add_space(12.0);
+        }
+        let modes = [t.text("club-ranking-mode-reputation", None), t.text("club-ranking-mode-points", None), t.text("club-ranking-mode-placing", None)];
+        if let Some(m) = controls::segmented(ui, &modes, state.mode) {
+            state.mode = m;
+            changed = true;
+        }
+    });
+    ui.add_space(10.0);
+    let list = listed(world, state);
+    // dw() picks the first row
+    if changed || state.selected.is_none_or(|c| !list.iter().any(|(x, _)| *x == c)) {
+        state.selected = list.first().map(|(c, _)| *c);
+    }
+    let height = ui.available_height();
+    ui.horizontal_top(|ui| {
+        ui.vertical(|ui| {
+            ui.set_width(460.0);
+            ranking(ui, t, files, world, state, &list, height);
+        });
+        ui.add_space(14.0);
+        ui.vertical(|ui| {
+            ui.set_width(ui.available_width());
+            if let Some(c) = state.selected
+                && details(ui, t, files, world, state.mode, c)
+            {
+                gallery = Some(c);
+            }
         });
     });
     // hc.rw(): the club's trophies (best.S.v)

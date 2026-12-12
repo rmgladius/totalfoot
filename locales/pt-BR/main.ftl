@@ -737,6 +737,20 @@ history-menu-team-of-year = Time do Ano
 history-menu-golden-ball = Bola de Ouro
 history-menu-transfers = Transferências de Jogadores
 history-menu-head-to-head = Histórico de confrontos
+# Not in the original: the tabs of the Técnicos and História windows
+hub-tab-coach-ranking = Ranking
+hub-tab-coach-changes = Últimas trocas
+hub-tab-coach-trophies = Troféus do técnico
+hub-tab-champions = Campeões
+hub-tab-club-ranking = Ranking de clubes
+hub-tab-national-ranking = Ranking de seleções
+hub-tab-scorers = Artilheiros
+hub-tab-assists = Assistências
+hub-tab-trophies = Troféus do clube
+hub-tab-team-of-round = Time da rodada
+hub-tab-team-of-year = Time do ano
+hub-tab-transfers = Transferências
+hub-tab-head-to-head = Confrontos
 
 # A.er(): the events of a match
 event-goal = { $player } { $minute }'

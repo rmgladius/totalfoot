@@ -90,114 +90,120 @@ fn season_matches(world: &World, a: ClubId, b: ClubId) -> Vec<MatchId> {
 
 pub fn window(s: &mut CareerScreen, state: &mut HeadToHeadState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
+    motion::dialog(ctx, "head-to-head", open, egui::vec2(760.0, 620.0), frame, |ui, open| page(s, state, ui, t, files, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn page(s: &mut CareerScreen, state: &mut HeadToHeadState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
     let world = &s.career.world;
     let clock = &s.career.runtime.clock;
-    motion::dialog(ctx, "head-to-head", open, egui::vec2(760.0, 620.0), frame, |ui, open| {
+    if let Some(open) = open {
         if widgets::dialog_title(ui, files, Some(glyphs::HEAD_TO_HEAD), &t.text("head-to-head-title", None)) {
             *open = false;
         }
-        // yr, ys: the two clubs
-        ui.horizontal(|ui| {
-            let mut a = state.club_a;
-            egui::ComboBox::from_id_salt("h2h-a").width(260.0).height(400.0).selected_text(world.club(a).name.clone()).show_ui(ui, |ui| {
-                let mut clubs = world.game.clubs.clone();
-                clubs.sort_by_key(|&c| collate(&world.club(c).name));
-                for c in clubs {
-                    ui.selectable_value(&mut a, c, &world.club(c).name);
-                }
-            });
-            if a != state.club_a {
-                state.club_a = a;
-                state.club_b = opponents(world, a).first().copied();
+    }
+    // yr, ys: the two clubs
+    ui.horizontal(|ui| {
+        let mut a = state.club_a;
+        egui::ComboBox::from_id_salt("h2h-a").width(260.0).height(400.0).selected_text(world.club(a).name.clone()).show_ui(ui, |ui| {
+            let mut clubs = world.game.clubs.clone();
+            clubs.sort_by_key(|&c| collate(&world.club(c).name));
+            for c in clubs {
+                ui.selectable_value(&mut a, c, &world.club(c).name);
             }
-            ui.label(egui::RichText::new(t.text("head-to-head-versus", None)).font(theme::bold(14.0)).color(theme::MUTED));
-            let list = opponents(world, state.club_a);
-            let shown = state.club_b.map(|b| world.club(b).name.clone()).unwrap_or_default();
-            egui::ComboBox::from_id_salt("h2h-b").width(260.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
-                for c in list {
-                    ui.selectable_value(&mut state.club_b, Some(c), &world.club(c).name);
-                }
-            });
         });
-        ui.add_space(14.0);
-        let Some(b) = state.club_b.filter(|&b| b != state.club_a) else {
-            ui.label(egui::RichText::new(t.text("head-to-head-no-games", None)).color(theme::MUTED));
-            return;
-        };
-        let a = state.club_a;
-        let r = record(world, a, b);
-        let first_is_a = r.is_some_and(|r| r.club1 == world.club(a).id);
-        menu::panel().show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.columns(3, |cols| {
-                for (col, club, first) in [(0usize, a, first_is_a), (2, b, !first_is_a)] {
-                    let ui = &mut cols[col];
-                    ui.vertical_centered(|ui| {
-                        widgets::crest(ui, files, world, club, 56.0);
-                        ui.label(egui::RichText::new(&world.club(club).name).font(theme::bold(15.0)));
-                        if let Some(r) = r {
-                            let (wins, goals) = if first { (r.wins1, r.goals1) } else { (r.wins2, r.goals2) };
-                            ui.label(egui::RichText::new(t.text("head-to-head-wins", Some(&args([("count", wins)])))).font(theme::bold(14.0)).color(theme::GOOD));
-                            ui.label(egui::RichText::new(t.text("head-to-head-goals", Some(&args([("count", goals)])))).font(theme::regular(13.0)).color(theme::MUTED));
-                            ui.add_space(6.0);
-                            ui.label(egui::RichText::new(t.text("head-to-head-biggest-win", None)).font(theme::bold(12.0)).color(theme::MUTED));
-                            match biggest_win(t, world, r, first, club) {
-                                Some((line, kind)) => {
-                                    ui.label(egui::RichText::new(line).font(theme::regular(12.0)));
-                                    ui.label(egui::RichText::new(kind).font(theme::regular(11.0)).color(theme::MUTED));
-                                }
-                                None => {
-                                    ui.label(egui::RichText::new("-").color(theme::MUTED));
-                                }
+        if a != state.club_a {
+            state.club_a = a;
+            state.club_b = opponents(world, a).first().copied();
+        }
+        ui.label(egui::RichText::new(t.text("head-to-head-versus", None)).font(theme::bold(14.0)).color(theme::MUTED));
+        let list = opponents(world, state.club_a);
+        let shown = state.club_b.map(|b| world.club(b).name.clone()).unwrap_or_default();
+        egui::ComboBox::from_id_salt("h2h-b").width(260.0).height(400.0).selected_text(shown).show_ui(ui, |ui| {
+            for c in list {
+                ui.selectable_value(&mut state.club_b, Some(c), &world.club(c).name);
+            }
+        });
+    });
+    ui.add_space(14.0);
+    let Some(b) = state.club_b.filter(|&b| b != state.club_a) else {
+        ui.label(egui::RichText::new(t.text("head-to-head-no-games", None)).color(theme::MUTED));
+        return;
+    };
+    let a = state.club_a;
+    let r = record(world, a, b);
+    let first_is_a = r.is_some_and(|r| r.club1 == world.club(a).id);
+    menu::panel().show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.columns(3, |cols| {
+            for (col, club, first) in [(0usize, a, first_is_a), (2, b, !first_is_a)] {
+                let ui = &mut cols[col];
+                ui.vertical_centered(|ui| {
+                    widgets::crest(ui, files, world, club, 56.0);
+                    ui.label(egui::RichText::new(&world.club(club).name).font(theme::bold(15.0)));
+                    if let Some(r) = r {
+                        let (wins, goals) = if first { (r.wins1, r.goals1) } else { (r.wins2, r.goals2) };
+                        ui.label(egui::RichText::new(t.text("head-to-head-wins", Some(&args([("count", wins)])))).font(theme::bold(14.0)).color(theme::GOOD));
+                        ui.label(egui::RichText::new(t.text("head-to-head-goals", Some(&args([("count", goals)])))).font(theme::regular(13.0)).color(theme::MUTED));
+                        ui.add_space(6.0);
+                        ui.label(egui::RichText::new(t.text("head-to-head-biggest-win", None)).font(theme::bold(12.0)).color(theme::MUTED));
+                        match biggest_win(t, world, r, first, club) {
+                            Some((line, kind)) => {
+                                ui.label(egui::RichText::new(line).font(theme::regular(12.0)));
+                                ui.label(egui::RichText::new(kind).font(theme::regular(11.0)).color(theme::MUTED));
                             }
-                        }
-                    });
-                }
-                cols[1].vertical_centered(|ui| {
-                    ui.add_space(14.0);
-                    match r {
-                        Some(r) => {
-                            ui.label(egui::RichText::new(t.text("head-to-head-games", Some(&args([("count", r.games)])))).font(theme::bold(20.0)));
-                            let draws = r.games - (r.wins1 + r.wins2);
-                            ui.label(egui::RichText::new(t.text("head-to-head-draws", Some(&args([("count", draws)])))).font(theme::regular(13.0)).color(theme::MUTED));
-                        }
-                        None => {
-                            ui.label(egui::RichText::new(t.text("head-to-head-no-games", None)).font(theme::bold(18.0)));
+                            None => {
+                                ui.label(egui::RichText::new("-").color(theme::MUTED));
+                            }
                         }
                     }
                 });
+            }
+            cols[1].vertical_centered(|ui| {
+                ui.add_space(14.0);
+                match r {
+                    Some(r) => {
+                        ui.label(egui::RichText::new(t.text("head-to-head-games", Some(&args([("count", r.games)])))).font(theme::bold(20.0)));
+                        let draws = r.games - (r.wins1 + r.wins2);
+                        ui.label(egui::RichText::new(t.text("head-to-head-draws", Some(&args([("count", draws)])))).font(theme::regular(13.0)).color(theme::MUTED));
+                    }
+                    None => {
+                        ui.label(egui::RichText::new(t.text("head-to-head-no-games", None)).font(theme::bold(18.0)));
+                    }
+                }
             });
         });
-        ui.add_space(12.0);
-        ui.label(egui::RichText::new(t.text("head-to-head-season-games", None)).font(theme::bold(14.0)));
-        ui.add_space(6.0);
-        let matches = season_matches(world, a, b);
-        if matches.is_empty() {
-            ui.label(egui::RichText::new(t.text("head-to-head-none-this-season", None)).color(theme::MUTED));
-        }
-        // b.an: date, home, score or "x", away, competition
-        for (i, m) in matches.into_iter().enumerate() {
-            let g = world.game_match(m);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
-            if i % 2 == 1 {
-                ui.painter().rect_filled(rect, 4.0, theme::ROW_ALT);
-            }
-            let p = ui.painter();
-            let date = world.game.days.iter().find(|d| d.matches.contains(&m)).map(|d| format::date(t, clock, d.date)).unwrap_or_default();
-            p.text(egui::pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, date, theme::regular(12.0), theme::MUTED);
-            let score = rect.center() + egui::vec2(-40.0, 0.0);
-            p.text(score, egui::Align2::CENTER_CENTER, widgets::score(world, m), theme::bold(13.0), theme::TEXT);
-            if let Some(h) = g.home {
-                let room = score.x - 36.0 - rect.left() - 110.0;
-                p.text(score - egui::vec2(36.0, 0.0), egui::Align2::RIGHT_CENTER, widgets::fit_text(p, &world.club(h).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
-            }
-            if let Some(v) = g.away {
-                let room = 200.0;
-                p.text(score + egui::vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, widgets::fit_text(p, &world.club(v).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
-            }
-            if let Some(c) = g.competition {
-                p.text(egui::pos2(rect.right() - 8.0, rect.center().y), egui::Align2::RIGHT_CENTER, widgets::competition_name(t, world, c), theme::regular(12.0), theme::MUTED);
-            }
-        }
     });
+    ui.add_space(12.0);
+    ui.label(egui::RichText::new(t.text("head-to-head-season-games", None)).font(theme::bold(14.0)));
+    ui.add_space(6.0);
+    let matches = season_matches(world, a, b);
+    if matches.is_empty() {
+        ui.label(egui::RichText::new(t.text("head-to-head-none-this-season", None)).color(theme::MUTED));
+    }
+    // b.an: date, home, score or "x", away, competition
+    for (i, m) in matches.into_iter().enumerate() {
+        let g = world.game_match(m);
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+        if i % 2 == 1 {
+            ui.painter().rect_filled(rect, 4.0, theme::ROW_ALT);
+        }
+        let p = ui.painter();
+        let date = world.game.days.iter().find(|d| d.matches.contains(&m)).map(|d| format::date(t, clock, d.date)).unwrap_or_default();
+        p.text(egui::pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, date, theme::regular(12.0), theme::MUTED);
+        let score = rect.center() + egui::vec2(-40.0, 0.0);
+        p.text(score, egui::Align2::CENTER_CENTER, widgets::score(world, m), theme::bold(13.0), theme::TEXT);
+        if let Some(h) = g.home {
+            let room = score.x - 36.0 - rect.left() - 110.0;
+            p.text(score - egui::vec2(36.0, 0.0), egui::Align2::RIGHT_CENTER, widgets::fit_text(p, &world.club(h).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
+        }
+        if let Some(v) = g.away {
+            let room = 200.0;
+            p.text(score + egui::vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, widgets::fit_text(p, &world.club(v).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
+        }
+        if let Some(c) = g.competition {
+            p.text(egui::pos2(rect.right() - 8.0, rect.center().y), egui::Align2::RIGHT_CENTER, widgets::competition_name(t, world, c), theme::regular(12.0), theme::MUTED);
+        }
+    }
 }

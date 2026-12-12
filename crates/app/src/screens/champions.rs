@@ -27,21 +27,27 @@ impl ChampionsState {
 
 pub fn window(s: &mut CareerScreen, state: &mut ChampionsState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
+    motion::dialog(ctx, "champions", open, egui::vec2(900.0, 640.0), frame, |ui, open| page(s, state, ui, t, files, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn page(s: &mut CareerScreen, state: &mut ChampionsState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
     let world = &s.career.world;
-    motion::dialog(ctx, "champions", open, egui::vec2(900.0, 640.0), frame, |ui, open| {
+    if let Some(open) = open {
         if widgets::dialog_title(ui, files, Some(glyphs::HISTORY), &t.text("champions-title", None)) {
             *open = false;
         }
-        let shown = state.competition.map(|c| widgets::competition_name(t, world, c)).unwrap_or_default();
-        let choices = view::competitions(world);
-        if let Some(c) = widgets::competition_picker(ui, t, files, world, "champions-competition", 320.0, state.competition, shown, &choices) {
-            state.competition = Some(c);
-        }
-        ui.add_space(10.0);
-        if let Some(c) = state.competition {
-            table(ui, t, files, world, c);
-        }
-    });
+    }
+    let shown = state.competition.map(|c| widgets::competition_name(t, world, c)).unwrap_or_default();
+    let choices = view::competitions(world);
+    if let Some(c) = widgets::competition_picker(ui, t, files, world, "champions-competition", 320.0, state.competition, shown, &choices) {
+        state.competition = Some(c);
+    }
+    ui.add_space(10.0);
+    if let Some(c) = state.competition {
+        table(ui, t, files, world, c);
+    }
 }
 
 fn table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, c: CompetitionId) {

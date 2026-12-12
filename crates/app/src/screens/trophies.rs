@@ -33,11 +33,17 @@ fn picture(world: &World, files: &GameFiles, ctx: &egui::Context, c: Competition
 }
 
 pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, club: ClubId, open: &mut bool) {
+    // a.di grows by rows of four cards: 219, 399, 579 or 762 high
+    let rows = trophy::club_gallery(&s.career.world, club).len().div_ceil(4).max(1) as f32;
+    motion::dialog(ctx, "club-trophies", open, egui::vec2(900.0, 90.0 + rows * 200.0), frame(), |ui, open| page(s, ui, t, files, club, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, club: ClubId, open: Option<&mut bool>) {
     let world = &s.career.world;
     let cards = trophy::club_gallery(world, club);
-    // a.di grows by rows of four cards: 219, 399, 579 or 762 high
-    let rows = cards.len().div_ceil(4).max(1) as f32;
-    motion::dialog(ctx, "club-trophies", open, egui::vec2(900.0, 90.0 + rows * 200.0), frame(), |ui, open| {
+    if let Some(open) = open {
         let title = t.text("trophies-title-club", Some(&args([("club", world.club(club).name.clone())])));
         ui.horizontal(|ui| {
             widgets::crest(ui, files, world, club, 28.0);
@@ -46,23 +52,23 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
                 *open = false;
             }
         });
-        if cards.is_empty() {
-            ui.add_space(30.0);
-            ui.vertical_centered(|ui| ui.label(egui::RichText::new(t.text("trophies-empty", None)).font(theme::regular(14.0)).color(theme::MUTED)));
-            return;
+    }
+    if cards.is_empty() {
+        ui.add_space(30.0);
+        ui.vertical_centered(|ui| ui.label(egui::RichText::new(t.text("trophies-empty", None)).font(theme::regular(14.0)).color(theme::MUTED)));
+        return;
+    }
+    let width = (ui.available_width() - 3.0 * 12.0) / 4.0;
+    egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        for row in cards.chunks(4) {
+            ui.horizontal_top(|ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for card in row {
+                    club_card(ui, t, world, files, card, width);
+                }
+            });
+            ui.add_space(12.0);
         }
-        let width = (ui.available_width() - 3.0 * 12.0) / 4.0;
-        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
-            for row in cards.chunks(4) {
-                ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 12.0;
-                    for card in row {
-                        club_card(ui, t, world, files, card, width);
-                    }
-                });
-                ui.add_space(12.0);
-            }
-        });
     });
 }
 
@@ -112,56 +118,62 @@ fn club_card(ui: &mut egui::Ui, t: &Translator, world: &World, files: &GameFiles
 }
 
 pub fn coach_window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, coach: CoachId, open: &mut bool) {
+    motion::dialog(ctx, "coach-trophies", open, egui::vec2(980.0, 660.0), frame(), |ui, open| coach_page(s, ui, t, files, coach, Some(open)));
+}
+
+/// Not in the original: the window's contents in `ui`, under its own title with `open`, or as a
+/// page of a window with tabs (`hub`).
+pub fn coach_page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, coach: CoachId, open: Option<&mut bool>) {
     let world = &s.career.world;
     let columns = trophy::coach_gallery(world, coach);
-    motion::dialog(ctx, "coach-trophies", open, egui::vec2(980.0, 660.0), frame(), |ui, open| {
+    if let Some(open) = open {
         if widgets::dialog_title(ui, files, Some(glyphs::TROPHY), &t.text("coach-trophy-gallery-title", Some(&args([("coach", world.coach(coach).name.clone())])))) {
             *open = false;
         }
-        // a.dg.pz(): one trophy of each kind won, at most thirteen, the generic ones left out
-        let mut shown: Vec<(String, String)> = Vec::new();
-        for title in columns.iter().flatten() {
-            let (name, path) = picture(world, files, ui.ctx(), title.competition);
-            if let Some(path) = path
-                && !GENERIC.contains(&name.as_str())
-                && !shown.iter().any(|(n, _)| *n == name)
-                && shown.len() < 13
-            {
-                shown.push((name, path));
-            }
+    }
+    // a.dg.pz(): one trophy of each kind won, at most thirteen, the generic ones left out
+    let mut shown: Vec<(String, String)> = Vec::new();
+    for title in columns.iter().flatten() {
+        let (name, path) = picture(world, files, ui.ctx(), title.competition);
+        if let Some(path) = path
+            && !GENERIC.contains(&name.as_str())
+            && !shown.iter().any(|(n, _)| *n == name)
+            && shown.len() < 13
+        {
+            shown.push((name, path));
         }
-        if !shown.is_empty() {
-            ui.horizontal(|ui| {
-                for (_, uri) in &shown {
-                    ui.add(egui::Image::new(uri.as_str()).fit_to_exact_size(egui::vec2(43.0, 60.0)));
-                    ui.add_space(6.0);
-                }
-            });
-            ui.add_space(10.0);
-        }
-        let headers = [
-            t.text("coach-trophy-gallery-column-international", None),
-            t.text("coach-trophy-gallery-column-national", None),
-            if world.game.plays_regionals { t.text("coach-trophy-gallery-column-state-regional", None) } else { t.text("coach-trophy-gallery-column-state", None) },
-        ];
-        ui.columns(3, |cols| {
-            for (i, ui) in cols.iter_mut().enumerate() {
-                egui::Frame::new().fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(10).inner_margin(10).show(ui, |ui| {
-                    ui.set_width(ui.available_width());
-                    ui.set_min_height(ui.available_height() - 24.0);
-                    ui.label(egui::RichText::new(&headers[i]).font(theme::bold(14.0)));
-                    ui.add_space(6.0);
-                    if columns[i].is_empty() {
-                        ui.label(egui::RichText::new(t.text("coach-trophy-gallery-none", None)).color(theme::MUTED));
-                    }
-                    egui::ScrollArea::vertical().id_salt(("coach-trophies", i)).auto_shrink([false, false]).show(ui, |ui| {
-                        for title in &columns[i] {
-                            coach_line(ui, t, world, files, title);
-                        }
-                    });
-                });
+    }
+    if !shown.is_empty() {
+        ui.horizontal(|ui| {
+            for (_, uri) in &shown {
+                ui.add(egui::Image::new(uri.as_str()).fit_to_exact_size(egui::vec2(43.0, 60.0)));
+                ui.add_space(6.0);
             }
         });
+        ui.add_space(10.0);
+    }
+    let headers = [
+        t.text("coach-trophy-gallery-column-international", None),
+        t.text("coach-trophy-gallery-column-national", None),
+        if world.game.plays_regionals { t.text("coach-trophy-gallery-column-state-regional", None) } else { t.text("coach-trophy-gallery-column-state", None) },
+    ];
+    ui.columns(3, |cols| {
+        for (i, ui) in cols.iter_mut().enumerate() {
+            egui::Frame::new().fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(10).inner_margin(10).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.set_min_height(ui.available_height() - 24.0);
+                ui.label(egui::RichText::new(&headers[i]).font(theme::bold(14.0)));
+                ui.add_space(6.0);
+                if columns[i].is_empty() {
+                    ui.label(egui::RichText::new(t.text("coach-trophy-gallery-none", None)).color(theme::MUTED));
+                }
+                egui::ScrollArea::vertical().id_salt(("coach-trophies", i)).auto_shrink([false, false]).show(ui, |ui| {
+                    for title in &columns[i] {
+                        coach_line(ui, t, world, files, title);
+                    }
+                });
+            });
+        }
     });
 }
 

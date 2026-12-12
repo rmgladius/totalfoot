@@ -68,6 +68,7 @@ fn card(ui: &mut egui::Ui, rect: egui::Rect, margin: egui::Margin, add: impl FnO
 fn club_strip(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let mut open_messages = false;
     let national = s.career.human_national_team().map(|(_, team)| team);
+    let (count, count_tip) = squad_count(s, t);
     let world = &s.career.world;
     let club = world.club(s.club);
     let row = ui.max_rect();
@@ -106,7 +107,18 @@ fn club_strip(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
                     None => name,
                 });
             }
-            ui.label(egui::RichText::new(parts.join("   ·   ")).font(theme::regular(12.0)).color(theme::MUTED));
+            // not in the original here: the squad count, after the competition
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 0.0;
+                parts.push(String::new());
+                ui.label(egui::RichText::new(parts.join("   ·   ")).font(theme::regular(12.0)).color(theme::MUTED));
+                widgets::icon_glyph(ui, glyphs::USERS, 13.0, theme::MUTED);
+                ui.add_space(5.0);
+                let label = ui.label(egui::RichText::new(&count).font(theme::regular(12.0)).color(theme::MUTED));
+                if let Some(tip) = &count_tip {
+                    label.on_hover_text(tip);
+                }
+            });
         });
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 0.0;
@@ -295,8 +307,8 @@ fn player_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: 
     });
 }
 
-/// The block at the column's foot: the club's shortcuts (`Iv`) under its title and the squad
-/// count; on a short window one row of icons with the count.
+/// The block at the column's foot: the club's shortcuts (`Iv`) under its title; on a short
+/// window one row of icons.
 fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, list: &[Shortcut], listed: bool) {
     let (mut open_record, mut open_loans, mut leave_national) = (false, false, false);
     let national = s.career.human_national_team().is_some_and(|(_, team)| team == s.club);
@@ -312,12 +324,11 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, list: &[S
             Shortcut::LeaveNational => (glyphs::LEAVE, t.text(if armed { "home-national-leave-confirm-short" } else { "home-national-leave" }, None), theme::TEXT_RED),
         }
     };
-    let (count, short, count_tip) = squad_count(s, t);
     let width = ui.available_width();
     let mut clicked = None;
     let mut leave_button = None;
     ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
-    // the title and the count, or the icons and the count
+    // the title, or the icons
     ui.allocate_ui_with_layout(egui::vec2(width, if listed { 18.0 } else { 30.0 }), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         if listed {
             let title = if national { "home-panel-national" } else { "home-panel-club" };
@@ -335,21 +346,6 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, list: &[S
                 }
             }
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
-            let text = if listed { &count } else { &short };
-            let label = ui.label(egui::RichText::new(text).font(theme::regular(12.0)).color(theme::MUTED));
-            match (&count_tip, listed) {
-                (Some(tip), _) => {
-                    label.on_hover_text(tip);
-                }
-                (None, false) => {
-                    label.on_hover_text(&count);
-                }
-                (None, true) => {}
-            }
-            widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
-        });
     });
     if listed {
         ui.add_space(8.0);
@@ -409,9 +405,9 @@ fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, list: &[S
     }
 }
 
-/// The squad count in the club's block, the same count alone, and its tip. Not in the
+/// The squad count on the club's strip, with its tip. Not in the
 /// original: a national team counts up to its call-up.
-fn squad_count(s: &CareerScreen, t: &Translator) -> (String, String, Option<String>) {
+fn squad_count(s: &CareerScreen, t: &Translator) -> (String, Option<String>) {
     let count = s.career.world.club(s.club).squad.len();
     let mut tip = None;
     let line = if brasfoot_engine::clubs::is_national_team(&s.career.world, s.club) {
@@ -423,7 +419,7 @@ fn squad_count(s: &CareerScreen, t: &Translator) -> (String, String, Option<Stri
     } else {
         t.text("squad-count", Some(&args([("count", count)])))
     };
-    (t.text("home-squad-size", Some(&args([("count", line.clone())]))), line, tip)
+    (t.text("home-squad-size", Some(&args([("count", line)]))), tip)
 }
 
 /// A shortcut's height.
