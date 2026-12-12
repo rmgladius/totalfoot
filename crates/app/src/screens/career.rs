@@ -945,8 +945,8 @@ impl CareerScreen {
     /// The day's button: `Escalar Time` for the player's club, or a day of the AI's world. With
     /// a club of the player's, "Próximo jogo" passes the days up to his next match and "Simular
     /// até" up to a day he picks (neither in the original).
-    /// Not in the original: the day's buttons side by side at the right of `row`, the day's own
-    /// last and in the accent.
+    /// Not in the original: the day's buttons in `row` as two rows, the day's own at the foot
+    /// and in the accent.
     pub fn play_button(&mut self, ui: &mut egui::Ui, t: &Translator, _files: &GameFiles, row: egui::Rect) {
         let human = self.career.human_club().is_some();
         let waiting = self.career.human_waiting().is_some();
@@ -955,17 +955,18 @@ impl CareerScreen {
         let running = self.fast_forward || self.simulate_to.is_some();
         let season_on = human && !self.career.world.game.season_over;
         let skip = season_on && !waiting;
-        let width_of = |ui: &egui::Ui, text: &str| (ui.painter().layout_no_wrap(text.to_owned(), theme::bold(13.0), theme::TEXT).size().x + 58.0).max(128.0);
-        let mut right = row.right();
-        let mut place = |w: f32| {
-            let r = egui::Rect::from_min_max(egui::pos2(right - w, row.top()), egui::pos2(right, row.bottom()));
-            right -= w + 8.0;
-            r
+        // two rows: Simular até and Próximo jogo side by side, the day's button under them,
+        // the width of the block
+        let line = (row.height() - 8.0) / 2.0;
+        let pair = egui::Rect::from_min_size(row.min, egui::vec2(row.width(), line));
+        let day_rect = egui::Rect::from_min_max(egui::pos2(row.left(), row.bottom() - line), row.right_bottom());
+        let half = (pair.width() - 8.0) / 2.0;
+        let (simulate_rect, skip_rect) = match (season_on, skip) {
+            (true, true) => (Some(egui::Rect::from_min_size(pair.min, egui::vec2(half, line))), Some(egui::Rect::from_min_max(egui::pos2(pair.right() - half, pair.top()), pair.max))),
+            (true, false) => (Some(pair), None),
+            (false, true) => (None, Some(pair)),
+            (false, false) => (None, None),
         };
-        let day_rect = place(width_of(ui, &t.text(key, None)).max(150.0));
-        let skip_label = if self.fast_forward { "toolbar-fast-forward-stop" } else { "toolbar-fast-forward" };
-        let skip_rect = skip.then(|| place(width_of(ui, &t.text(skip_label, None))));
-        let simulate_rect = season_on.then(|| place(width_of(ui, &t.text("toolbar-simulate", None))));
         // not in the original: the match waiting is another team's (the club's on the national
         // team's screen, or the other way round): the button stays off and says where to go
         let elsewhere = waiting.then(|| self.career.human_waiting_for(self.club).is_none()).unwrap_or(false);

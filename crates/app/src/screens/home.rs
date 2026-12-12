@@ -15,28 +15,34 @@ use crate::{format, glyphs, motion, theme, view};
 
 /// The room between the main screen's blocks.
 const GAP: f32 = 10.0;
-/// The club's strip and the next match's.
+/// The club's strip.
 const CLUB_STRIP: f32 = 68.0;
-const MATCH_STRIP: f32 = 64.0;
+/// The next match's block: its title, the rival and the round, then the day's buttons.
+const MATCH_BLOCK: f32 = 194.0;
+/// The day's buttons: two rows.
+const PLAY: f32 = 76.0;
+/// The player's card on the block under the next match; below it the club's shortcuts go to
+/// one row of icons.
+const CARD: f32 = 330.0;
 
 /// Not in the original: the main screen as blocks side by side on one background, none over
-/// another: the club on top, the next match under it, then the squad and, on its right, the
-/// selected player and the club's shortcuts.
+/// another: the club on top; under it, on the left, the next match over the selected player
+/// and, beside them, the squad, all three ending together.
 pub fn show(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let full = ui.available_rect_before_wrap();
     ui.allocate_rect(full, egui::Sense::hover());
     let club = egui::Rect::from_min_size(full.min, egui::vec2(full.width(), CLUB_STRIP));
     card(ui, club, egui::Margin::symmetric(14, 10), |ui| club_strip(s, ui, t, files));
-    let next = egui::Rect::from_min_size(egui::pos2(full.left(), club.bottom() + GAP), egui::vec2(full.width(), MATCH_STRIP));
-    card(ui, next, egui::Margin::symmetric(14, 10), |ui| match_strip(s, ui, t, files));
     let side = (full.width() * 0.23).clamp(270.0, 320.0);
-    let body_top = next.bottom() + GAP;
-    let table = egui::Rect::from_min_max(egui::pos2(full.left(), body_top), egui::pos2(full.right() - side - GAP, full.bottom()));
-    let panel = egui::Rect::from_min_max(egui::pos2(full.right() - side, body_top), full.right_bottom());
+    let body_top = club.bottom() + GAP;
+    let next = egui::Rect::from_min_size(egui::pos2(full.left(), body_top), egui::vec2(side, MATCH_BLOCK));
+    card(ui, next, egui::Margin::symmetric(14, 12), |ui| match_block(s, ui, t, files));
+    let panel = egui::Rect::from_min_max(egui::pos2(full.left(), next.bottom() + GAP), egui::pos2(full.left() + side, full.bottom()));
+    card(ui, panel, egui::Margin::symmetric(14, 12), |ui| side_panel(s, ui, t, files));
+    let table = egui::Rect::from_min_max(egui::pos2(full.left() + side + GAP, body_top), full.right_bottom());
     card(ui, table, egui::Margin::same(1), |ui| {
         egui::ScrollArea::horizontal().id_salt("squad-scroll").show(ui, |ui| squad_table(s, ui, t, files));
     });
-    card(ui, panel, egui::Margin::symmetric(14, 12), |ui| side_panel(s, ui, t, files));
 }
 
 /// A block of the main screen: the panel's fill and border, its contents inside the margin.
@@ -165,16 +171,14 @@ fn pill(ui: &mut egui::Ui, glyph: &str, text: &str, tint: Color32, tip: &str) ->
     response.on_hover_text(tip)
 }
 
-/// The `Próximo Jogo` strip (`vz`, `yt`, `vw`, `Bj`, `zb`): the rival, the round and the
-/// kick-off on the left, the day's buttons on the right.
-fn match_strip(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
-    let row = ui.max_rect();
+/// The `Próximo Jogo` block (`vz`, `yt`, `vw`, `Bj`, `zb`): whom and where, with the
+/// head-to-head; the rival, the round and the kick-off; the day's buttons at its foot.
+fn match_block(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
+    let inner = ui.max_rect();
     let mut open_head_to_head = false;
     {
         let world = &s.career.world;
-        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
-        let ui = &mut child;
-        ui.spacing_mut().item_spacing.x = 0.0;
+        ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
         match view::next_match(world, s.club) {
             None => {
                 ui.label(egui::RichText::new(t.text("home-no-next-match", None)).font(theme::regular(13.0)).color(theme::MUTED));
@@ -190,41 +194,40 @@ fn match_strip(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
                     (false, true) => "home-next-away-derby",
                 };
                 let rival = if home { g.away } else { g.home };
-                if let Some(r) = rival {
-                    crest(ui, files, world, r, 38.0);
-                    ui.add_space(12.0);
-                }
-                // two blocks of two lines: whom and where, then the round and the kick-off
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 2.0;
+                // the title, the head-to-head (zb) at its right
+                ui.allocate_ui_with_layout(egui::vec2(inner.width(), 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     ui.label(egui::RichText::new(t.text(key, None).to_uppercase()).font(theme::bold(10.5)).color(if derby { theme::STAR } else { theme::MUTED }));
-                    ui.horizontal(|ui| {
+                    if rival.is_some() {
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if widgets::icon_button(ui, glyphs::HEAD_TO_HEAD, 16.0, theme::ACCENT, true).on_hover_text(t.text("history-menu-head-to-head", None)).clicked() {
+                                open_head_to_head = true;
+                            }
+                        });
+                    }
+                });
+                ui.add_space(10.0);
+                ui.horizontal_top(|ui| {
+                    if let Some(r) = rival {
+                        crest(ui, files, world, r, 42.0);
+                        ui.add_space(12.0);
+                    }
+                    ui.vertical(|ui| {
+                        ui.set_max_width(ui.available_width());
+                        ui.spacing_mut().item_spacing.y = 3.0;
                         if let Some(r) = rival {
                             let name = match view::shown_place(world, g.stage, r) {
                                 Some(p) => t.text("home-rival-place", Some(&args([("club", widgets::club_name(t, world, r)), ("place", p.to_string())]))),
                                 None => widgets::club_name(t, world, r),
                             };
-                            ui.label(egui::RichText::new(name).font(theme::bold(15.0)).color(egui::Color32::WHITE));
-                            ui.add_space(8.0);
-                            // zb: the head-to-head with this opponent
-                            if widgets::icon_button(ui, glyphs::HEAD_TO_HEAD, 16.0, theme::ACCENT, true).on_hover_text(t.text("history-menu-head-to-head", None)).clicked() {
-                                open_head_to_head = true;
-                            }
+                            ui.add(egui::Label::new(egui::RichText::new(name).font(theme::bold(15.0)).color(egui::Color32::WHITE)).truncate());
+                        }
+                        ui.add(egui::Label::new(egui::RichText::new(widgets::match_round_text(t, world, m)).font(theme::regular(12.5)).color(theme::TEXT)).truncate());
+                        // not in the game: the match's kick-off slot
+                        let clock = &s.career.runtime.clock;
+                        if let (Some(k), Some(day)) = (crate::kickoff::Kickoffs::new(world).of(world, clock, m), world.game.days.get(g.day.max(0) as usize)) {
+                            ui.add(egui::Label::new(egui::RichText::new(format::kickoff_with_date(t, clock, day.date, k)).font(theme::regular(12.0)).color(theme::MUTED)).truncate());
                         }
                     });
-                });
-                ui.add_space(28.0);
-                let (bar, _) = ui.allocate_exact_size(egui::vec2(1.0, 34.0), egui::Sense::hover());
-                ui.painter().rect_filled(bar, 0.0, theme::BORDER);
-                ui.add_space(16.0);
-                ui.vertical(|ui| {
-                    ui.spacing_mut().item_spacing.y = 4.0;
-                    ui.label(egui::RichText::new(widgets::match_round_text(t, world, m)).font(theme::regular(12.5)).color(theme::TEXT));
-                    // not in the game: the match's kick-off slot
-                    let clock = &s.career.runtime.clock;
-                    if let (Some(k), Some(day)) = (crate::kickoff::Kickoffs::new(world).of(world, clock, m), world.game.days.get(g.day.max(0) as usize)) {
-                        ui.label(egui::RichText::new(format::kickoff_with_date(t, clock, day.date, k)).font(theme::regular(12.0)).color(theme::MUTED));
-                    }
                 });
             }
         }
@@ -232,12 +235,24 @@ fn match_strip(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
     if open_head_to_head {
         s.open_head_to_head();
     }
-    let buttons = egui::Rect::from_min_max(egui::pos2(row.left(), row.center().y - 18.0), egui::pos2(row.right(), row.center().y + 18.0));
+    let buttons = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - PLAY), inner.right_bottom());
     s.play_button(ui, t, files, buttons);
 }
 
-/// The right column: the selected player's card on top (`components.m`), the club's shortcuts
-/// (`Iv`) and the squad count at the bottom.
+/// A shortcut of the club, under the player's card.
+#[derive(Clone, Copy, PartialEq)]
+enum Shortcut {
+    Trophies,
+    Record,
+    Loans,
+    RenewAll,
+    NationalCall,
+    LeaveNational,
+}
+
+/// The block under the next match: the selected player's card on top (`components.m`), the
+/// club's shortcuts (`Iv`) and the squad count at the bottom. On a short window the shortcuts
+/// are a row of icons, so the card still fits.
 fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let (mut open_record, mut open_loans, mut leave_national) = (false, false, false);
     let national = s.career.human_national_team().map(|(_, team)| team);
@@ -246,8 +261,24 @@ fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
         s.selected_player = None;
     }
     let human = s.career.human_club() == Some(s.club);
-    let links = 2 + (national != Some(s.club)) as usize + human as usize + if national == Some(s.club) { 2 } else { 0 };
-    let bottom = links as f32 * LINK + 52.0;
+    let mut shortcuts = vec![Shortcut::Trophies, Shortcut::Record];
+    // not in the original: a national team lends no one
+    if national != Some(s.club) {
+        shortcuts.push(Shortcut::Loans);
+    }
+    // not in the original: every contract of the squad renewed at once
+    if human {
+        shortcuts.push(Shortcut::RenewAll);
+    }
+    // not in the original: the call-up of the national team the human coaches; leaving it, a
+    // second click confirms
+    if national == Some(s.club) {
+        shortcuts.push(Shortcut::NationalCall);
+        shortcuts.push(Shortcut::LeaveNational);
+    }
+    let listed_room = shortcuts.len() as f32 * LINK + 52.0;
+    let listed = ui.available_height() - listed_room >= CARD;
+    let bottom = if listed { listed_room } else { 40.0 };
     let room = (ui.available_height() - bottom).max(80.0);
     let opt_p = s.selected_player.or_else(|| listed_squad(&s.career.world, s.club).first().copied());
     ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), room), egui::Layout::top_down(egui::Align::Min), |ui| {
@@ -259,70 +290,94 @@ fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
             });
         }
     });
+    let leave_id = egui::Id::unique(("leave-national-armed", s.club));
+    let armed = ui.data(|d| d.get_temp::<bool>(leave_id).unwrap_or(false));
+    let look = |shortcut: Shortcut| -> (&'static str, String, Color32) {
+        match shortcut {
+            Shortcut::Trophies => (glyphs::TROPHY, t.text("trophies-title", None), theme::STAR),
+            Shortcut::Record => (glyphs::CLUB_RECORD, t.text("home-club-record", None), theme::ACCENT),
+            Shortcut::Loans => (glyphs::LOANS, t.text("home-loaned-players", None), theme::GOOD),
+            Shortcut::RenewAll => (glyphs::CONTRACT, t.text("renew-all-title", None), theme::STAR),
+            Shortcut::NationalCall => (glyphs::USERS, t.text("home-national-call", None), theme::STAR),
+            Shortcut::LeaveNational => (glyphs::LEAVE, t.text(if armed { "home-national-leave-confirm-short" } else { "home-national-leave" }, None), theme::TEXT_RED),
+        }
+    };
+    let (count, short, count_tip) = squad_count(s, t);
+    let mut clicked = None;
+    let mut leave_button = None;
     ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
         ui.spacing_mut().item_spacing.y = 0.0;
-        // not in the original: a national team counts up to its call-up
-        let count = s.career.world.club(s.club).squad.len();
-        let mut tip = None;
-        let line = if brasfoot_engine::clubs::is_national_team(&s.career.world, s.club) {
-            let covers = brasfoot_simulation::national_teams::covers(&s.career.world, s.club);
-            if covers > 0 {
-                tip = Some(t.text("squad-count-national-tip", Some(&args([("covers", covers)]))));
+        if listed {
+            let label = ui.horizontal(|ui| {
+                widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
+                ui.add_space(6.0);
+                ui.label(egui::RichText::new(&count).font(theme::regular(12.0)).color(theme::MUTED))
+            });
+            if let Some(tip) = &count_tip {
+                label.inner.on_hover_text(tip);
             }
-            t.text("squad-count-national", Some(&args([("count", count), ("max", brasfoot_simulation::national_teams::SQUAD_MAX), ("covers", covers)])))
-        } else {
-            t.text("squad-count", Some(&args([("count", count)])))
-        };
-        let label = ui.horizontal(|ui| {
-            widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
-            ui.add_space(6.0);
-            ui.label(egui::RichText::new(t.text("home-squad-size", Some(&args([("count", line)])))).font(theme::regular(12.0)).color(theme::MUTED))
-        });
-        if let Some(tip) = tip {
-            label.inner.on_hover_text(tip);
-        }
-        ui.add_space(10.0);
-        // not in the original: the call-up of the national team the human coaches; leaving it,
-        // a second click confirms
-        if national == Some(s.club) {
-            let id = egui::Id::unique(("leave-national-armed", s.club));
-            let armed = ui.data(|d| d.get_temp::<bool>(id).unwrap_or(false));
-            let key = if armed { "home-national-leave-confirm-short" } else { "home-national-leave" };
-            let button = link(ui, glyphs::LEAVE, &t.text(key, None), theme::TEXT_RED);
-            if button.clicked() {
-                if armed {
-                    leave_national = true;
-                } else {
-                    s.status = Some((t.text("home-national-leave-confirm", None), theme::WARN));
+            ui.add_space(10.0);
+            for &shortcut in shortcuts.iter().rev() {
+                let (glyph, text, tint) = look(shortcut);
+                let response = link(ui, glyph, &text, tint);
+                if response.clicked() {
+                    clicked = Some(shortcut);
                 }
-                ui.data_mut(|d| d.insert_temp(id, !armed));
+                if shortcut == Shortcut::LeaveNational {
+                    leave_button = Some(response);
+                }
             }
-            if armed && !button.hovered() && button.ctx.input(|i| i.pointer.any_click()) {
-                ui.data_mut(|d| d.insert_temp(id, false));
-            }
-            if link(ui, glyphs::USERS, &t.text("home-national-call", None), theme::STAR).clicked() {
-                s.national_call = Some(crate::screens::national_call::NationalCallState::new(s.club));
-            }
+            ui.add_space(6.0);
+        } else {
+            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 12.0;
+                for &shortcut in &shortcuts {
+                    let (glyph, text, tint) = look(shortcut);
+                    let response = widgets::icon_button(ui, glyph, 20.0, tint, true).on_hover_text(text);
+                    if response.clicked() {
+                        clicked = Some(shortcut);
+                    }
+                    if shortcut == Shortcut::LeaveNational {
+                        leave_button = Some(response);
+                    }
+                }
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    // the row is short: the count alone, its name in the tip
+                    let tip = count_tip.clone().unwrap_or_else(|| count.clone());
+                    ui.label(egui::RichText::new(&short).font(theme::regular(12.0)).color(theme::MUTED)).on_hover_text(tip);
+                    widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
+                });
+            });
+            ui.add_space(6.0);
         }
-        // not in the original: every contract of the squad renewed at once
-        if human && link(ui, glyphs::CONTRACT, &t.text("renew-all-title", None), theme::STAR).clicked() {
-            s.renew_all = Some(crate::screens::renew_all::RenewAllState::new(s.club));
-        }
-        // not in the original: a national team lends no one
-        if national != Some(s.club) && link(ui, glyphs::LOANS, &t.text("home-loaned-players", None), theme::GOOD).clicked() {
-            open_loans = true;
-        }
-        if link(ui, glyphs::CLUB_RECORD, &t.text("home-club-record", None), theme::ACCENT).clicked() {
-            open_record = true;
-        }
-        if link(ui, glyphs::TROPHY, &t.text("trophies-title", None), theme::STAR).clicked() {
-            s.trophies_club = Some(s.club);
-            s.trophies_open = true;
-        }
-        ui.add_space(6.0);
         let rect = ui.available_rect_before_wrap();
         ui.painter().line_segment([egui::pos2(rect.left(), rect.bottom()), egui::pos2(rect.right(), rect.bottom())], Stroke::new(1.0, theme::BORDER));
     });
+    if let Some(button) = leave_button {
+        if clicked == Some(Shortcut::LeaveNational) {
+            if armed {
+                leave_national = true;
+            } else {
+                s.status = Some((t.text("home-national-leave-confirm", None), theme::WARN));
+            }
+            ui.data_mut(|d| d.insert_temp(leave_id, !armed));
+        }
+        if armed && !button.hovered() && button.ctx.input(|i| i.pointer.any_click()) {
+            ui.data_mut(|d| d.insert_temp(leave_id, false));
+        }
+    }
+    match clicked {
+        Some(Shortcut::Trophies) => {
+            s.trophies_club = Some(s.club);
+            s.trophies_open = true;
+        }
+        Some(Shortcut::Record) => open_record = true,
+        Some(Shortcut::Loans) => open_loans = true,
+        Some(Shortcut::RenewAll) => s.renew_all = Some(crate::screens::renew_all::RenewAllState::new(s.club)),
+        Some(Shortcut::NationalCall) => s.national_call = Some(crate::screens::national_call::NationalCallState::new(s.club)),
+        Some(Shortcut::LeaveNational) | None => {}
+    }
     // HY: qP, the club's history (J-a-hw); Ic: qO, the loans (J-a-bs)
     if open_record {
         s.club_history = Some(s.club);
@@ -342,6 +397,23 @@ fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
             Err(e) => s.status = Some((e, theme::WARN)),
         }
     }
+}
+
+/// The squad count under the shortcuts, the same count alone, and its tip. Not in the
+/// original: a national team counts up to its call-up.
+fn squad_count(s: &CareerScreen, t: &Translator) -> (String, String, Option<String>) {
+    let count = s.career.world.club(s.club).squad.len();
+    let mut tip = None;
+    let line = if brasfoot_engine::clubs::is_national_team(&s.career.world, s.club) {
+        let covers = brasfoot_simulation::national_teams::covers(&s.career.world, s.club);
+        if covers > 0 {
+            tip = Some(t.text("squad-count-national-tip", Some(&args([("covers", covers)]))));
+        }
+        t.text("squad-count-national", Some(&args([("count", count), ("max", brasfoot_simulation::national_teams::SQUAD_MAX), ("covers", covers)])))
+    } else {
+        t.text("squad-count", Some(&args([("count", count)])))
+    };
+    (t.text("home-squad-size", Some(&args([("count", line.clone())]))), line, tip)
 }
 
 /// A shortcut's height.
