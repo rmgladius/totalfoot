@@ -125,18 +125,10 @@ pub fn window(ctx: &egui::Context, t: &Translator, open: &mut bool) -> bool {
 pub fn page(ui: &mut egui::Ui, t: &Translator, open: Option<&mut bool>) -> bool {
     let mut restart = false;
     let snap = updater::snapshot();
-    if let Some(open) = open {
-        ui.horizontal(|ui| {
-            let (icon, _) = ui.allocate_exact_size(vec2(26.0, 26.0), egui::Sense::hover());
-            widgets::paint_icon(ui.painter(), icon, glyphs::DOWNLOAD, theme::ACCENT);
-            ui.label(egui::RichText::new(t.text("updates-title", None)).font(theme::bold(20.0)));
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if widgets::close_button(ui) {
-                    *open = false;
-                }
-            });
-        });
-        ui.add_space(8.0);
+    if let Some(open) = open
+        && widgets::title_bar(ui, Some(glyphs::DOWNLOAD), &t.text("updates-title", None), |_| {})
+    {
+        *open = false;
     }
     let current = Version::current();
     ui.label(egui::RichText::new(t.text("updates-current", Some(&args([("version", version_arg(current))])))).font(theme::bold(14.0)));

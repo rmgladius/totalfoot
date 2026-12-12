@@ -14,12 +14,17 @@ use eframe::egui::{self, Color32, RichText, Stroke, vec2};
 use crate::game_files::GameFiles;
 use crate::screens::awards::{self, Picked};
 use crate::screens::career::CareerScreen;
-use crate::screens::controls;
+use crate::screens::{controls, modkit};
 use crate::screens::modkit::{GOLD, GOLD_DARK};
 use crate::screens::widgets;
 use crate::{glyphs, motion, theme, view};
 
 const SIZE: egui::Vec2 = vec2(1120.0, 720.0);
+/// The room between the cards of the grid, and inside each.
+const GAP: f32 = 12.0;
+const PAD: f32 = 12.0;
+/// The row of the buttons at the bottom.
+const FOOTER: f32 = 36.0;
 const SILVER: Color32 = Color32::from_rgb(0xc8, 0xd0, 0xdc);
 const BRONZE: Color32 = Color32::from_rgb(0xcd, 0x8a, 0x4c);
 
@@ -183,35 +188,33 @@ pub fn window(s: &mut CareerScreen, state: &SummaryState, ctx: &egui::Context, t
     let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(0);
     motion::dialog(ctx, "season-summary", &mut open, SIZE, frame, |ui, open| {
         hero(ui, t, files, world, state, open);
-        egui::Frame::new().inner_margin(egui::Margin { left: 16, right: 16, top: 12, bottom: 12 }).show(ui, |ui| {
-            let body = ui.available_height() - 52.0;
-            ui.allocate_ui(vec2(ui.available_width(), body), |ui| {
-                ui.set_min_height(body);
-                ui.columns_const(|[left, middle, right]| {
-                    left.set_min_height(body);
-                    club_card(left, t, files, world, state);
-                    left.add_space(10.0);
-                    coach_card(left, t, files, world, state);
-                    ballon_card(middle, t, files, world, state);
-                    middle.add_space(10.0);
-                    prizes_card(middle, t, files, world, state);
-                    team_card(right, t, files, state);
-                    right.add_space(10.0);
-                    champions_card(right, t, files, world, state);
-                });
-            });
-            ui.add_space(8.0);
-            ui.horizontal(|ui| {
-                if controls::button(ui, &t.text("season-summary-ceremony", None), controls::Kind::Secondary, true).clicked() {
-                    action = SummaryAction::Ceremony;
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if controls::button(ui, &t.text("season-summary-new-season", None), controls::Kind::Primary, true).clicked() {
-                        action = SummaryAction::NewSeason;
-                    }
-                    ui.label(RichText::new(t.text("season-summary-new-season-hint", None)).font(theme::regular(11.0)).color(theme::MUTED));
-                });
-            });
+        // a grid: three columns of the same width, and the cards of a row with the same top and
+        // bottom, whatever each one holds
+        let area = ui.available_rect_before_wrap();
+        ui.allocate_rect(area, egui::Sense::hover());
+        let inner = egui::Rect::from_min_max(area.min + vec2(16.0, 14.0), area.max - vec2(16.0, 14.0));
+        let footer = egui::Rect::from_min_max(egui::pos2(inner.left(), inner.bottom() - FOOTER), inner.max);
+        let body = egui::Rect::from_min_max(inner.min, egui::pos2(inner.right(), footer.top() - GAP));
+        let top = (body.height() * 0.56).clamp(250.0, 300.0);
+        let rows = modkit::split_rows(body, &[top, 0.0], GAP);
+        let upper = modkit::split_columns(rows[0], &[0.0, 0.0, 0.0], GAP);
+        let lower = modkit::split_columns(rows[1], &[0.0, 0.0, 0.0], GAP);
+        club_card(ui, upper[0], t, files, world, state);
+        ballon_card(ui, upper[1], t, files, world, state);
+        team_card(ui, upper[2], t, files, state);
+        coach_card(ui, lower[0], t, files, world, state);
+        prizes_card(ui, lower[1], t, files, world, state);
+        champions_card(ui, lower[2], t, files, world, state);
+        let mut bar = ui.new_child(egui::UiBuilder::new().max_rect(footer).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        if controls::button(&mut bar, &t.text("season-summary-ceremony", None), controls::Kind::Secondary, true).clicked() {
+            action = SummaryAction::Ceremony;
+        }
+        bar.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if controls::button(ui, &t.text("season-summary-new-season", None), controls::Kind::Primary, true).clicked() {
+                action = SummaryAction::NewSeason;
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new(t.text("season-summary-new-season-hint", None)).font(theme::regular(12.0)).color(theme::MUTED));
         });
     });
     if !open && matches!(action, SummaryAction::Stay) {
@@ -268,33 +271,39 @@ fn hero(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, sta
     }
 }
 
-fn card(ui: &mut egui::Ui, title: &str, glyph: &str, content: impl FnOnce(&mut egui::Ui)) {
-    egui::Frame::new().fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(10).inner_margin(12).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        ui.horizontal(|ui| {
-            widgets::icon_glyph(ui, glyph, 15.0, GOLD);
-            ui.label(RichText::new(title).font(theme::bold(13.0)).color(GOLD));
-        });
-        ui.add_space(8.0);
-        content(ui);
+/// A card of the grid laid on `rect`: the title with its icon, then the contents, which scroll
+/// when they need more room than the card has.
+fn card(ui: &mut egui::Ui, rect: egui::Rect, title: &str, glyph: &str, content: impl FnOnce(&mut egui::Ui)) {
+    ui.painter().rect(rect, 8.0, theme::CARD, Stroke::new(1.0, theme::BORDER), egui::StrokeKind::Inside);
+    let inner = rect.shrink(PAD);
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(("summary-card", title)).max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
+    child.set_clip_rect(inner.expand(2.0).intersect(ui.clip_rect()));
+    child.horizontal(|ui| {
+        ui.set_height(18.0);
+        widgets::icon_glyph(ui, glyph, 15.0, GOLD);
+        ui.label(RichText::new(title).font(theme::bold(13.0)).color(GOLD));
     });
+    child.add_space(10.0);
+    egui::ScrollArea::vertical().id_salt(("summary-card-scroll", title)).auto_shrink([false, false]).show(&mut child, content);
 }
 
-fn club_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
+fn club_card(ui: &mut egui::Ui, rect: egui::Rect, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
     let Some(c) = &state.club else { return };
-    card(ui, &t.text("season-summary-your-club", Some(&args([("club", world.club(c.club).name.clone())]))), glyphs::SHIELD, |ui| {
+    card(ui, rect, &t.text("season-summary-your-club", Some(&args([("club", world.club(c.club).name.clone())]))), glyphs::SHIELD, |ui| {
         let games = c.wins + c.draws + c.losses;
-        // the boxes of the record
-        ui.horizontal(|ui| {
-            for (key, value, color) in [
-                ("season-summary-games", games, theme::TEXT),
-                ("season-summary-wins", c.wins, theme::GOOD),
-                ("season-summary-draws", c.draws, theme::WARN),
-                ("season-summary-losses", c.losses, theme::BAD),
-            ] {
-                stat_box(ui, &t.text(key, None), &value.to_string(), color);
-            }
-        });
+        // the boxes of the record, over the card's whole width
+        let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 54.0), egui::Sense::hover());
+        let boxes = [
+            ("season-summary-games", games, theme::TEXT),
+            ("season-summary-wins", c.wins, theme::GOOD),
+            ("season-summary-draws", c.draws, theme::WARN),
+            ("season-summary-losses", c.losses, theme::BAD),
+        ];
+        for ((key, value, color), r) in boxes.into_iter().zip(modkit::split_columns(row, &[0.0; 4], 6.0)) {
+            ui.painter().rect_filled(r, 6.0, theme::PANEL);
+            ui.painter().text(egui::pos2(r.center().x, r.top() + 20.0), egui::Align2::CENTER_CENTER, value.to_string(), theme::bold(20.0), color);
+            ui.painter().text(egui::pos2(r.center().x, r.bottom() - 11.0), egui::Align2::CENTER_CENTER, t.text(key, None), theme::regular(10.5), theme::MUTED);
+        }
         ui.add_space(6.0);
         let percent = if games > 0 { (c.wins * 3 + c.draws) as f64 * 100.0 / (games * 3) as f64 } else { 0.0 };
         line(ui, &t.text("season-summary-goals", None), &t.text("season-summary-goals-value", Some(&args([("for", c.goals_for), ("against", c.goals_against)]))));
@@ -318,16 +327,6 @@ fn club_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World
     });
 }
 
-fn stat_box(ui: &mut egui::Ui, label: &str, value: &str, color: Color32) {
-    egui::Frame::new().fill(theme::PANEL).corner_radius(8).inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
-        ui.set_width(54.0);
-        ui.vertical_centered(|ui| {
-            ui.label(RichText::new(value).font(theme::bold(20.0)).color(color));
-            ui.label(RichText::new(label).font(theme::regular(10.0)).color(theme::MUTED));
-        });
-    });
-}
-
 fn line(ui: &mut egui::Ui, label: &str, value: &str) {
     ui.horizontal(|ui| {
         ui.label(RichText::new(label).font(theme::regular(12.0)).color(theme::MUTED));
@@ -338,8 +337,8 @@ fn line(ui: &mut egui::Ui, label: &str, value: &str) {
 }
 
 /// The human coach's place in the coaches' ranking, and the coach of the year.
-fn coach_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
-    card(ui, &t.text("awards-ceremony-tab-coach", None), glyphs::COACHES, |ui| {
+fn coach_card(ui: &mut egui::Ui, rect: egui::Rect, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
+    card(ui, rect, &t.text("awards-ceremony-tab-coach", None), glyphs::COACHES, |ui| {
         let Some(first) = state.coaches.first() else {
             ui.label(RichText::new(t.text("awards-ceremony-coach-unavailable", None)).font(theme::regular(12.0)).color(theme::MUTED));
             return;
@@ -367,18 +366,21 @@ fn winner_row(ui: &mut egui::Ui, files: &GameFiles, _world: &World, name: &str, 
 }
 
 /// The Ballon d'Or's podium.
-fn ballon_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
-    card(ui, &t.text("awards-ceremony-tab-ballon-dor", None), glyphs::STAR, |ui| {
+fn ballon_card(ui: &mut egui::Ui, rect: egui::Rect, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
+    card(ui, rect, &t.text("awards-ceremony-tab-ballon-dor", None), glyphs::STAR, |ui| {
         let top = state.season.ballon_dor(3);
         if top.is_empty() {
             ui.label(RichText::new(t.text("season-summary-nobody", None)).font(theme::regular(12.0)).color(theme::MUTED));
             return;
         }
         let width = ui.available_width();
-        let (rect, _) = ui.allocate_exact_size(vec2(width, 190.0), egui::Sense::hover());
+        // the podium fills the card: the names over the blocks take 66 points
+        let (rect, _) = ui.allocate_exact_size(vec2(width, ui.available_height().max(150.0)), egui::Sense::hover());
+        let tallest = (rect.height() - 66.0).min(140.0);
         // second, first, third, as on a podium
-        let order = [(1usize, 0.17f32, 70.0f32, SILVER), (0, 0.5, 100.0, GOLD), (2, 0.83, 52.0, BRONZE)];
-        for (i, fx, height, color) in order {
+        let order = [(1usize, 0.17f32, 0.7f32, SILVER), (0, 0.5, 1.0, GOLD), (2, 0.83, 0.52, BRONZE)];
+        for (i, fx, share, color) in order {
+            let height = tallest * share;
             let Some(c) = top.get(i) else { continue };
             let cx = rect.left() + fx * width;
             let base = rect.bottom();
@@ -389,8 +391,8 @@ fn ballon_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &Wor
             let p = world.player(c.player);
             let flag = egui::Rect::from_center_size(egui::pos2(cx, block.top() - 62.0), vec2(20.0, 20.0));
             widgets::paint_jar_image(ui, files, &format!("aflags/{}.png", p.country), flag);
-            let name = widgets::fit_text(ui.painter(), &p.name, theme::bold(12.0), width * 0.32);
-            ui.painter().text(egui::pos2(cx, block.top() - 40.0), egui::Align2::CENTER_CENTER, name, theme::bold(12.0), Color32::WHITE);
+            let name = widgets::fit_text(ui.painter(), &p.name, theme::bold(11.5), width * 0.33);
+            ui.painter().text(egui::pos2(cx, block.top() - 40.0), egui::Align2::CENTER_CENTER, name, theme::bold(11.5), Color32::WHITE);
             let club = widgets::fit_text(ui.painter(), &awards::club_name(t, world, c), theme::regular(10.0), width * 0.32);
             ui.painter().text(egui::pos2(cx, block.top() - 25.0), egui::Align2::CENTER_CENTER, club, theme::regular(10.0), theme::MUTED);
             let numbers = t.text("season-summary-podium-numbers", Some(&args([("goals", c.goals), ("games", c.games)])));
@@ -400,8 +402,8 @@ fn ballon_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &Wor
 }
 
 /// The Golden Shoe, Glove and Boy.
-fn prizes_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
-    card(ui, &t.text("season-summary-prizes", None), glyphs::AWARDS, |ui| {
+fn prizes_card(ui: &mut egui::Ui, rect: egui::Rect, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
+    card(ui, rect, &t.text("season-summary-prizes", None), glyphs::AWARDS, |ui| {
         let season = &state.season;
         let shoe = season.golden_shoe(1);
         let glove = season.golden_glove(world, 1);
@@ -411,52 +413,66 @@ fn prizes_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &Wor
             ("awards-ceremony-tab-golden-glove", glove.first(), glove.first().map(|c| crate::format::rating(t, c.rating)).unwrap_or_default()),
             ("awards-ceremony-tab-golden-boy", boy.first(), boy.first().map(|c| t.text("season-summary-age", Some(&args([("age", c.age)])))).unwrap_or_default()),
         ];
+        // each prize in two lines: its name and the winner, then his club under the winner
+        let label = entries.iter().map(|(key, _, _)| ui.painter().layout_no_wrap(t.text(key, None), theme::regular(11.0), theme::MUTED).size().x).fold(0.0, f32::max) + 10.0;
         for (i, (key, c, note)) in entries.into_iter().enumerate() {
             if i > 0 {
-                ui.add_space(6.0);
+                ui.add_space(8.0);
             }
-            ui.label(RichText::new(t.text(key, None)).font(theme::regular(11.0)).color(theme::MUTED));
-            match c {
-                Some(c) => {
-                    let p = world.player(c.player);
-                    winner_row(ui, files, world, &p.name, p.country, &awards::club_name(t, world, c), &note, theme::TEXT);
+            ui.horizontal_top(|ui| {
+                ui.allocate_ui_with_layout(vec2(label, 18.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    ui.set_min_width(label);
+                    ui.label(RichText::new(t.text(key, None)).font(theme::regular(11.0)).color(theme::MUTED));
+                });
+                match c {
+                    Some(c) => {
+                        let p = world.player(c.player);
+                        winner_row(ui, files, world, &p.name, p.country, &awards::club_name(t, world, c), &note, theme::TEXT);
+                    }
+                    None => {
+                        ui.label(RichText::new(t.text("season-summary-nobody", None)).font(theme::regular(12.0)).color(theme::MUTED));
+                    }
                 }
-                None => {
-                    ui.label(RichText::new(t.text("season-summary-nobody", None)).font(theme::regular(12.0)).color(theme::MUTED));
-                }
-            }
-        }
-    });
-}
-
-/// The team of the year as a list by line (the ceremony draws it on a pitch, too small here).
-fn team_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, state: &SummaryState) {
-    card(ui, &t.text("awards-ceremony-tab-team-of-year", None), glyphs::USERS, |ui| {
-        if state.team.is_empty() {
-            ui.label(RichText::new(t.text("season-summary-nobody", None)).font(theme::regular(12.0)).color(theme::MUTED));
-            return;
-        }
-        ui.spacing_mut().item_spacing.y = 1.0;
-        for e in &state.team {
-            ui.horizontal(|ui| {
-                ui.add_sized(vec2(78.0, 18.0), egui::Label::new(RichText::new(labels::team_slot(t, e.slot)).font(theme::regular(10.0)).color(theme::MUTED)));
-                widgets::flag(ui, files, e.country, 12.0);
-                ui.label(RichText::new(&e.name).font(theme::bold(12.0)).color(theme::TEXT));
-                ui.label(RichText::new(&e.club).font(theme::regular(10.0)).color(theme::MUTED));
             });
         }
     });
 }
 
-fn champions_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
-    card(ui, &t.text("season-summary-champions", None), glyphs::TROPHY, |ui| {
+/// The team of the year as a list by line (the ceremony draws it on a pitch, too small here).
+fn team_card(ui: &mut egui::Ui, rect: egui::Rect, t: &Translator, files: &GameFiles, state: &SummaryState) {
+    card(ui, rect, &t.text("awards-ceremony-tab-team-of-year", None), glyphs::USERS, |ui| {
+        if state.team.is_empty() {
+            ui.label(RichText::new(t.text("season-summary-nobody", None)).font(theme::regular(12.0)).color(theme::MUTED));
+            return;
+        }
+        // the eleven rows share the card's height, up to 20 points each
+        let width = ui.available_width();
+        let row = (ui.available_height() / state.team.len() as f32).clamp(16.0, 20.0);
+        let (rect, _) = ui.allocate_exact_size(vec2(width, row * state.team.len() as f32), egui::Sense::hover());
+        let slot = state.team.iter().map(|e| ui.painter().layout_no_wrap(labels::team_slot(t, e.slot), theme::regular(10.0), theme::MUTED).size().x).fold(0.0, f32::max);
+        for (i, e) in state.team.iter().enumerate() {
+            let y = rect.top() + row * (i as f32 + 0.5);
+            let painter = ui.painter_at(rect);
+            painter.text(egui::pos2(rect.left() + slot, y), egui::Align2::RIGHT_CENTER, labels::team_slot(t, e.slot), theme::regular(10.0), theme::MUTED);
+            let flag = egui::Rect::from_center_size(egui::pos2(rect.left() + slot + 16.0, y), vec2(14.0, 14.0));
+            widgets::paint_jar_image(ui, files, &format!("aflags/{}.png", e.country), flag);
+            let name = painter.text(egui::pos2(flag.right() + 6.0, y), egui::Align2::LEFT_CENTER, &e.name, theme::bold(12.0), theme::TEXT);
+            let room = rect.right() - name.right() - 6.0;
+            let club = widgets::fit_text(&painter, &e.club, theme::regular(10.0), room);
+            painter.text(egui::pos2(name.right() + 6.0, y), egui::Align2::LEFT_CENTER, club, theme::regular(10.0), theme::MUTED);
+        }
+    });
+}
+
+fn champions_card(ui: &mut egui::Ui, rect: egui::Rect, t: &Translator, files: &GameFiles, world: &World, state: &SummaryState) {
+    card(ui, rect, &t.text("season-summary-champions", None), glyphs::TROPHY, |ui| {
         if state.champions.is_empty() {
             ui.label(RichText::new(t.text("season-summary-nobody", None)).font(theme::regular(12.0)).color(theme::MUTED));
             return;
         }
         let human = state.club.as_ref().map(|c| c.club);
-        egui::ScrollArea::vertical().id_salt("summary-champions").max_height(ui.available_height().max(120.0)).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
+        {
+            ui.spacing_mut().item_spacing.y = 4.0;
             for c in &state.champions {
                 let Some(champion) = c.champion else { continue };
                 let mine = human == Some(champion);
@@ -474,6 +490,6 @@ fn champions_card(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &
                 let name = widgets::fit_text(ui.painter(), &name, theme::bold(12.0), width);
                 ui.painter().text(egui::pos2(rect.left() + 38.0, rect.top() + 24.0), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), if mine { GOLD } else { theme::TEXT });
             }
-        });
+        }
     });
 }

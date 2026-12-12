@@ -7,17 +7,17 @@ use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
 use crate::screens::widgets::{self, crest};
 use crate::screens::modkit;
-use crate::{format, motion, theme, view};
+use crate::{format, glyphs, motion, theme, view};
 
 pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(16);
+    let frame = crate::screens::modkit::window_frame();
     motion::dialog(ctx, "calendar", open, egui::vec2(736.0, 576.0), frame, |ui, open| {
             // a.eg's Agenda menu: "Jogos Amistosos" (eg.re()), for the human's own club
             // not in the original: also for the national team he coaches, from its menu
             let national = s.career.human_national_team().map(|(_, team)| team);
             let can_mark = (s.career.human_club() == Some(s.club) || national == Some(s.club)) && !s.career.world.game.season_over && s.career.world.mods.pre_season.is_none();
             let mut friendlies = false;
-            if widgets::dialog_title_with(ui, files, None, &t.text("calendar-title", None), |ui| {
+            if widgets::dialog_title_with(ui, files, Some(glyphs::CALENDAR), &t.text("calendar-title", None), |ui| {
                 if can_mark && crate::screens::controls::compact_button(ui, &t.text("calendar-friendlies", None), crate::screens::controls::Kind::Secondary, true).clicked() {
                     friendlies = true;
                 }

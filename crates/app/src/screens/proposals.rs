@@ -25,7 +25,7 @@ pub fn master_window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, 
     }
     let club = s.career.human_club().map(|c| s.career.world.club(c).name.clone()).unwrap_or_default();
     let mut signed = None;
-    let frame = egui::Frame::new().fill(theme::PANEL).stroke(egui::Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(18);
+    let frame = crate::screens::modkit::window_frame();
     // no Esc: the original closes only by signing
     let mut keep = true;
     motion::dialog(ctx, "master-offers", &mut keep, vec2(880.0, 470.0), frame, |ui, _| {
@@ -138,7 +138,7 @@ pub fn investor_window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator
     let club = s.career.world.club(me).name.clone();
     let investor = brasfoot_model::brands::owner(offer.investor);
     let mut answer = None;
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin { left: 18, right: 18, top: 16, bottom: 12 });
+    let frame = crate::screens::modkit::window_frame();
     let mut keep = true;
     motion::dialog(ctx, "investor-offer", &mut keep, vec2(600.0, 310.0), frame, |ui, _| {
         modkit::title(ui, &t.text("proposals-investor-title", None), 15.0);

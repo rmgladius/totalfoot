@@ -12,7 +12,7 @@ use crate::game_files::GameFiles;
 use crate::glyphs;
 use crate::screens::career::CareerScreen;
 use crate::screens::controls;
-use crate::screens::modkit::{GOLD, GOLD_DARK};
+use crate::screens::modkit::{self, GOLD};
 use crate::screens::{menu, widgets};
 use crate::{motion, theme};
 
@@ -63,8 +63,7 @@ fn on_paper(color: Color32) -> Color32 {
 }
 
 pub fn window(s: &mut CareerScreen, state: &mut NewspaperState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(2.0, GOLD_DARK)).corner_radius(10).inner_margin(egui::Margin { left: 20, right: 16, top: 14, bottom: 16 });
-    motion::dialog(ctx, "newspaper-dialog", open, SIZE, frame, |ui, open| {
+    motion::dialog(ctx, "newspaper-dialog", open, SIZE, modkit::window_frame(), |ui, open| {
         body(s, state, ui, t, files, open);
     });
 }
@@ -73,33 +72,24 @@ fn body(s: &mut CareerScreen, state: &mut NewspaperState, ui: &mut egui::Ui, t: 
     let names: Vec<String> = SECTIONS.iter().map(|key| t.text(key, None)).collect();
     let unread = |section: usize, articles: &[Article]| articles.iter().filter(|a| !a.read && (section == 0 || a.section == names[section])).count();
 
-    // the masthead
+    // the title row of every window: the edition after the title, then "Marcar todas como lidas"
     let total_unread = unread(0, &s.career.world.mods.articles);
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            let mut job = LayoutJob::default();
-            job.append(&t.text("newspaper-title", None).to_uppercase(), 0.0, TextFormat { font_id: theme::bold(28.0), color: GOLD, extra_letter_spacing: 1.5, ..Default::default() });
-            ui.label(job);
-            let date = s.career.runtime.clock.fields(s.career.world.today_millis());
-            let date = format!("{:02}/{:02}/{}", date.day, date.month + 1, date.year);
-            ui.label(egui::RichText::new(t.text("newspaper-edition", Some(&args([("date", date), ("unread", total_unread.to_string())])))).font(theme::regular(12.0)).color(theme::MUTED));
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if widgets::close_button(ui) {
-                *open = false;
-            }
-            ui.add_space(6.0);
-            if controls::compact_button(ui, &t.text("newspaper-button-mark-all-read", None), controls::Kind::Secondary, total_unread > 0).clicked() {
-                for a in &mut s.career.world.mods.articles {
-                    a.read = true;
-                }
-            }
-        });
-    });
-    ui.add_space(8.0);
-    let (rule, _) = ui.allocate_exact_size(vec2(ui.available_width(), 2.0), egui::Sense::hover());
-    ui.painter().rect_filled(rule, 0.0, GOLD_DARK);
-    ui.add_space(10.0);
+    let date = s.career.runtime.clock.fields(s.career.world.today_millis());
+    let date = format!("{:02}/{:02}/{}", date.day, date.month + 1, date.year);
+    let edition = t.text("newspaper-edition", Some(&args([("date", date), ("unread", total_unread.to_string())])));
+    let mut mark_all = false;
+    if widgets::title_bar(ui, Some(glyphs::NEWSPAPER), &t.text("newspaper-title", None), |ui| {
+        widgets::title_note(ui, Some(&edition));
+        ui.add_space(12.0);
+        mark_all = controls::compact_button(ui, &t.text("newspaper-button-mark-all-read", None), controls::Kind::Secondary, total_unread > 0).clicked();
+    }) {
+        *open = false;
+    }
+    if mark_all {
+        for a in &mut s.career.world.mods.articles {
+            a.read = true;
+        }
+    }
 
     // the sections, with their unread counts, and "Só não lidas"
     let labels: Vec<String> = (0..SECTIONS.len())

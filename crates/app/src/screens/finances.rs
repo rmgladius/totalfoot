@@ -17,7 +17,7 @@ use crate::screens::career::CareerScreen;
 use crate::screens::form::{Question, Reply};
 use crate::screens::modkit::{self, Cell, GOLD, GOLD_DARK};
 use crate::screens::widgets;
-use crate::{format, motion, theme};
+use crate::{format, glyphs, motion, theme};
 use crate::screens::controls;
 
 #[path = "finance_analysis.rs"]
@@ -124,16 +124,16 @@ pub fn window(s: &mut CareerScreen, state: &mut FinancesState, ctx: &egui::Conte
     // Caixa.tick(): the statement is up to date before the window reads it
     let career = &mut s.career;
     career.systems.with(&mut career.world, &mut career.runtime, |m| m.cash_tick());
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(16, 12));
-    motion::dialog(ctx, "finances", open, vec2(1060.0, 730.0), frame, |ui, open| {
-        header(ui, s, me, t, files);
-        ui.add_space(8.0);
+    motion::dialog(ctx, "finances", open, vec2(1060.0, 730.0), modkit::window_frame(), |ui, open| {
+        if header(ui, s, me, t, files) {
+            *open = false;
+        }
         let names: Vec<String> = TABS.iter().map(|k| t.text(k, None)).collect();
         if let Some(i) = controls::tabs(ui, &names, state.tab) {
             state.tab = i;
         }
         ui.add_space(8.0);
-        let body = (ui.available_height() - 40.0).max(0.0);
+        let body = (ui.available_height() - 24.0).max(0.0);
         ui.allocate_ui(vec2(ui.available_width(), body), |ui| {
             ui.set_min_height(body);
             match state.tab {
@@ -148,14 +148,7 @@ pub fn window(s: &mut CareerScreen, state: &mut FinancesState, ctx: &egui::Conte
             }
         });
         ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            modkit::text(ui, &t.text("finances-footnote", None), 11.0, theme::MUTED);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if controls::button(ui, &t.text("finances-button-close", None), controls::Kind::Secondary, true).clicked() {
-                    *open = false;
-                }
-            });
-        });
+        modkit::text(ui, &t.text("finances-footnote", None), 11.0, theme::MUTED);
     });
     if state.history_open {
         let mut keep = true;
@@ -188,28 +181,19 @@ pub fn window(s: &mut CareerScreen, state: &mut FinancesState, ctx: &egui::Conte
     }
 }
 
-fn header(ui: &mut egui::Ui, s: &CareerScreen, me: ClubId, t: &Translator, files: &GameFiles) {
+/// The window's title row, the club and its cash after the title. True when it was closed.
+fn header(ui: &mut egui::Ui, s: &CareerScreen, me: ClubId, t: &Translator, files: &GameFiles) -> bool {
     let world = &s.career.world;
-    ui.horizontal(|ui| {
-        ui.vertical(|ui| {
-            let year = brasfoot_systems::economy::year(world);
-            ui.label(egui::RichText::new(t.text("finances-header", Some(&args([("year", year.to_string())])))).font(theme::bold(15.0)).color(GOLD));
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                widgets::crest(ui, files, world, me, 18.0);
-                ui.label(egui::RichText::new(&world.club(me).name).font(theme::regular(13.0)).color(theme::MUTED));
-            });
-        });
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
-            ui.vertical(|ui| {
-                let cash = world.club(me).cash;
-                ui.with_layout(egui::Layout::top_down(egui::Align::Max), |ui| {
-                    ui.label(egui::RichText::new(format::money(t, cash)).font(theme::bold(22.0)).color(if cash < 0 { NEGATIVE } else { Color32::WHITE }));
-                    ui.label(egui::RichText::new(t.text("finances-in-cash", None)).font(theme::regular(11.0)).color(theme::MUTED));
-                });
-            });
-        });
-    });
+    let year = brasfoot_systems::economy::year(world);
+    widgets::dialog_title_with(ui, files, Some(glyphs::FINANCES), &t.text("finances-header", Some(&args([("year", year.to_string())]))), |ui| {
+        ui.add_space(14.0);
+        widgets::crest(ui, files, world, me, 18.0);
+        ui.label(egui::RichText::new(&world.club(me).name).font(theme::regular(13.0)).color(theme::MUTED));
+        ui.add_space(10.0);
+        let cash = world.club(me).cash;
+        ui.label(egui::RichText::new(format::money(t, cash)).font(theme::bold(14.0)).color(if cash < 0 { NEGATIVE } else { Color32::WHITE }));
+        ui.label(egui::RichText::new(t.text("finances-in-cash", None)).font(theme::regular(12.0)).color(theme::MUTED));
+    })
 }
 
 /// `cartao(titulo, valor, detalhe, cor)`
@@ -999,9 +983,9 @@ fn history_window(s: &CareerScreen, ctx: &egui::Context, t: &Translator, files: 
     let mut lines: Vec<String> = world.mods.master_sponsor.history.iter().map(|n| labels::master_note(t, n, &millions)).collect();
     lines.extend(world.mods.sponsor_slots.history.iter().map(|n| labels::slot_note(t, n, &millions)));
     lines.sort_by(|a, b| b.encode_utf16().cmp(a.encode_utf16()));
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(16);
+    let frame = crate::screens::modkit::window_frame();
     motion::dialog(ctx, "sponsor-history", open, vec2(760.0, 460.0), frame, |ui, open| {
-        if widgets::dialog_title(ui, files, None, &t.text("finances-sponsors-history-title", None)) {
+        if widgets::dialog_title(ui, files, Some(glyphs::FINANCES), &t.text("finances-sponsors-history-title", None)) {
             *open = false;
         }
         let rows: Vec<Vec<Cell>> = lines.iter().map(|l| vec![Cell::from(l)]).collect();

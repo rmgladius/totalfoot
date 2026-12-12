@@ -356,7 +356,7 @@ pub fn add_remove_window(
 ) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     motion::dialog(ctx, "add-remove-coaches-dialog", open, egui::vec2(600.0, 480.0), frame, |ui, open| {
-        if widgets::dialog_title(ui, files, None, &t.text("coaches-menu-add-remove", None)) {
+        if widgets::dialog_title(ui, files, Some(glyphs::COACHES), &t.text("coaches-menu-add-remove", None)) {
             *open = false;
         }
         ui.add_space(8.0);
@@ -442,7 +442,7 @@ pub fn changes_window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator,
 /// page of a window with tabs (`hub`).
 pub fn changes_page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: Option<&mut bool>) {
     if let Some(open) = open {
-        if widgets::dialog_title(ui, files, None, &t.text("coach-changes-title", None)) {
+        if widgets::dialog_title(ui, files, Some(glyphs::COACHES), &t.text("coach-changes-title", None)) {
             *open = false;
         }
     }

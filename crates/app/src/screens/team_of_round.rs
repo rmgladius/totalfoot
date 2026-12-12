@@ -12,7 +12,7 @@ use crate::screens::career::CareerScreen;
 use crate::screens::new_game::country_name;
 use crate::screens::pitch::{TOKEN, paint_pitch, slot_center, token_with_energy};
 use crate::screens::widgets;
-use crate::{motion, theme};
+use crate::{glyphs, motion, theme};
 
 /// `iu.sy()`: where the eleven stand, in the record's order.
 const PLACES: [usize; 11] = [1, 9, 3, 5, 2, 11, 13, 14, 16, 22, 24];
@@ -63,7 +63,7 @@ pub fn page(s: &mut CareerScreen, state: &mut TeamOfRoundState, ui: &mut egui::U
     let world = &s.career.world;
     if let Some(open) = open {
         let title = if state.year { "team-of-the-round-title-year" } else { "team-of-the-round-title-round" };
-        if widgets::dialog_title(ui, files, None, &t.text(title, None)) {
+        if widgets::dialog_title(ui, files, Some(glyphs::USERS), &t.text(title, None)) {
             *open = false;
         }
     }

@@ -11,7 +11,7 @@ economy-event-new-owner = Novo dono
 economy-event-owner-left = Dono saiu
 
 # The club's finances window (bfmod.CaixaDialog)
-finances-header = FINANÇAS DO CLUBE · { $year }
+finances-header = Finanças do Clube { $year }
 finances-in-cash = em caixa
 finances-tab-summary = Resumo
 finances-tab-analysis = Análise
@@ -318,7 +318,7 @@ finances-month-11 = nov
 finances-month-12 = dez
 
 # Finances and the market (bfmod.FinancasDialog)
-market-header = FINANÇAS E MERCADO { $year }
+market-header = Finanças e Mercado { $year }
 market-note = Os valores dos outros clubes são estimativas da imprensa e podem errar em até 20%.
 market-cash = { $club }: { $cash } em caixa
 market-tab-fortunes = Fortunas

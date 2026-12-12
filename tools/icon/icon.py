@@ -129,6 +129,10 @@ def shield(small=False):
     return svg(body)
 
 
+# the sidebar's 38 points and the menu's 64, at 100% to 200% of the screen's scale
+LOGO_HEIGHTS = [38, 48, 57, 64, 67, 76, 80, 96, 112, 128]
+
+
 def logo(height=192):
     """The shield and the name side by side, on a transparent ground."""
     from PIL import ImageDraw, ImageFont
@@ -138,7 +142,8 @@ def logo(height=192):
     word = Image.new("RGBA", (a_w + font.getbbox(b)[2] + 40, height * 2), (0, 0, 0, 0))
     d = ImageDraw.Draw(word)
     d.text((0, 0), a, font=font, fill=(255, 255, 255))
-    d.text((a_w + 4, 0), b, font=font, fill=(245, 197, 66))
+    # the same small gap between the words at any height (4 px at 192)
+    d.text((a_w + max(1, round(height * 4 / 192)), 0), b, font=font, fill=(245, 197, 66))
     word = word.crop(word.getbbox())
     icon = render(shield(), height)
     gap = int(height * 0.12)
@@ -162,6 +167,10 @@ def main():
     images = [render(art[s], s) for s in art]
     images[-1].save(ASSETS / "icon.ico", sizes=[(s, s) for s in art], append_images=images[:-1])
     logo().save(ASSETS / "logo.png")
+    # drawn at the size the screen shows it, so the GPU never shrinks it (menu::logo picks one)
+    (ASSETS / "logo").mkdir(exist_ok=True)
+    for height in LOGO_HEIGHTS:
+        logo(height).save(ASSETS / "logo" / f"logo-{height}.png", optimize=True)
 
 
 if __name__ == "__main__":

@@ -61,7 +61,7 @@ impl FriendlyState {
 
 /// The friendly window over the main screen.
 pub fn window(s: &mut CareerScreen, state: &mut FriendlyState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(14);
+    let frame = crate::screens::modkit::window_frame();
     motion::dialog(ctx, "friendlies", open, egui::vec2(860.0, 560.0), frame, |ui, open| {
         let title = t.text("friendly-title", Some(&args([("club", widgets::club_name(t, &s.career.world, state.club))])));
         if widgets::dialog_title(ui, files, Some(glyphs::CALENDAR), &title) {
@@ -97,26 +97,28 @@ pub fn friendly_panel(career: &mut Career, state: &mut FriendlyState, ui: &mut e
         // the rivals: a.h.mM()
         ui.vertical(|ui| {
             ui.set_width(320.0);
-            modkit::strong(ui, &t.text("friendly-pick-rival", None), 12.0, theme::MUTED);
-            ui.add_space(4.0);
-            let hint = if state.national { "friendly-search-national" } else { "teams-search-placeholder" };
-            ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(t.text(hint, None)).desired_width(320.0));
-            ui.add_space(4.0);
-            egui::Frame::new().fill(theme::OUTER).inner_margin(6).corner_radius(6).show(ui, |ui| {
-                ui.set_width(308.0);
-                egui::ScrollArea::vertical().id_salt("friendly-tree").max_height((height - 70.0).max(160.0)).show(ui, |ui| {
-                    let selected = state.rival.unwrap_or(state.club);
-                    let picked = if state.national {
-                        national_list(ui, t, files, &career.world, &state.search, selected)
-                    } else {
-                        teams::club_tree(ui, t, files, &career.world, &state.search, selected, true)
-                    };
-                    if let Some(c) = picked
-                        && c != state.club
-                    {
-                        state.rival = Some(c);
-                        state.note = None;
-                    }
+            // a block as the two on the right
+            let title = t.text("friendly-pick-rival", None);
+            modkit::boxed(ui, Some(title.trim_end_matches(':')), true, |ui| {
+                let hint = if state.national { "friendly-search-national" } else { "teams-search-placeholder" };
+                ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(t.text(hint, None)).desired_width(ui.available_width()));
+                ui.add_space(6.0);
+                egui::Frame::new().fill(theme::OUTER).inner_margin(6).corner_radius(6).show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    egui::ScrollArea::vertical().id_salt("friendly-tree").max_height((height - 110.0).max(160.0)).auto_shrink([false, false]).show(ui, |ui| {
+                        let selected = state.rival.unwrap_or(state.club);
+                        let picked = if state.national {
+                            national_list(ui, t, files, &career.world, &state.search, selected)
+                        } else {
+                            teams::club_tree(ui, t, files, &career.world, &state.search, selected, true)
+                        };
+                        if let Some(c) = picked
+                            && c != state.club
+                        {
+                            state.rival = Some(c);
+                            state.note = None;
+                        }
+                    });
                 });
             });
         });
@@ -157,9 +159,11 @@ fn proposal(career: &mut Career, state: &mut FriendlyState, ui: &mut egui::Ui, t
         ui.add_space(10.0);
         let clock = &career.runtime.clock;
         let world = &career.world;
+        // the fields start together after their labels
+        let labels = [t.text("friendly-pick-date", None), t.text("friendly-venue", None)];
+        let column = modkit::label_width(ui, &labels);
         // "Escolha uma data disponível:"
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t.text("friendly-pick-date", None)).font(theme::regular(12.0)).color(theme::MUTED));
+        modkit::field_row(ui, &labels[0], column, |ui| {
             let shown = state.dates.get(state.date).map(|&d| day_text(t, world, clock, d)).unwrap_or_else(|| t.text("friendly-no-dates", None));
             egui::ComboBox::from_id_salt("friendly-date").width(200.0).height(320.0).selected_text(shown).show_ui(ui, |ui| {
                 for (i, &d) in state.dates.iter().enumerate() {
@@ -169,8 +173,7 @@ fn proposal(career: &mut Career, state: &mut FriendlyState, ui: &mut egui::Ui, t
         });
         ui.add_space(6.0);
         // "Local do jogo:" Fora, Casa
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(t.text("friendly-venue", None)).font(theme::regular(12.0)).color(theme::MUTED));
+        modkit::field_row(ui, &labels[1], column, |ui| {
             let choices = [t.text("friendly-away", None), t.text("friendly-home", None)];
             if let Some(i) = controls::segmented(ui, &choices, state.at_home as usize) {
                 state.at_home = i == 1;
@@ -240,34 +243,34 @@ fn day_text(t: &Translator, world: &World, clock: &brasfoot_model::clock::Clock,
 /// The club's friendlies this season, played or not.
 fn scheduled(career: &Career, club: ClubId, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let world = &career.world;
-    modkit::strong(ui, &t.text("friendly-scheduled", None), 12.0, modkit::GOLD);
-    ui.add_space(4.0);
-    let friendly = world.game.friendly;
-    let matches: Vec<_> = view::club_matches(world, club).into_iter().filter(|&m| friendly.is_some() && world.game_match(m).competition == friendly).collect();
-    if matches.is_empty() {
-        ui.label(RichText::new(t.text("friendly-scheduled-none", None)).font(theme::regular(12.0)).color(theme::MUTED));
-        return;
-    }
-    egui::ScrollArea::vertical().id_salt("friendly-scheduled").max_height(ui.available_height().max(80.0)).show(ui, |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
-        for (i, m) in matches.into_iter().enumerate() {
-            let g = world.game_match(m);
-            let home = g.home == Some(club);
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 0.0, if i % 2 == 0 { theme::PANEL } else { theme::ROW_ALT });
-            let y = rect.center().y;
-            let p = ui.painter();
-            p.text(egui::pos2(rect.left() + 6.0, y), egui::Align2::LEFT_CENTER, day_text(t, world, &career.runtime.clock, g.day.max(0) as usize), theme::regular(12.0), theme::TEXT);
-            p.text(egui::pos2(rect.left() + 130.0, y), egui::Align2::LEFT_CENTER, t.text(if home { "calendar-home" } else { "calendar-away" }, None), theme::regular(12.0), theme::MUTED);
-            if let Some(r) = if home { g.away } else { g.home } {
-                widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(rect.left() + 180.0, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
-                let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.0), rect.width() - 270.0);
-                ui.painter().text(egui::pos2(rect.left() + 206.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), theme::TEXT);
-            }
-            if g.played {
-                ui.painter().text(egui::pos2(rect.right() - 8.0, y), egui::Align2::RIGHT_CENTER, widgets::score(world, m), theme::bold(12.0), theme::TEXT);
-            }
+    modkit::boxed(ui, Some(&t.text("friendly-scheduled", None)), true, |ui| {
+        let friendly = world.game.friendly;
+        let matches: Vec<_> = view::club_matches(world, club).into_iter().filter(|&m| friendly.is_some() && world.game_match(m).competition == friendly).collect();
+        if matches.is_empty() {
+            ui.label(RichText::new(t.text("friendly-scheduled-none", None)).font(theme::regular(12.0)).color(theme::MUTED));
+            return;
         }
+        egui::ScrollArea::vertical().id_salt("friendly-scheduled").max_height(ui.available_height().max(80.0)).show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for (i, m) in matches.into_iter().enumerate() {
+                let g = world.game_match(m);
+                let home = g.home == Some(club);
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 0.0, if i % 2 == 0 { theme::PANEL } else { theme::ROW_ALT });
+                let y = rect.center().y;
+                let p = ui.painter();
+                p.text(egui::pos2(rect.left() + 6.0, y), egui::Align2::LEFT_CENTER, day_text(t, world, &career.runtime.clock, g.day.max(0) as usize), theme::regular(12.0), theme::TEXT);
+                p.text(egui::pos2(rect.left() + 130.0, y), egui::Align2::LEFT_CENTER, t.text(if home { "calendar-home" } else { "calendar-away" }, None), theme::regular(12.0), theme::MUTED);
+                if let Some(r) = if home { g.away } else { g.home } {
+                    widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(rect.left() + 180.0, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
+                    let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.0), rect.width() - 270.0);
+                    ui.painter().text(egui::pos2(rect.left() + 206.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), theme::TEXT);
+                }
+                if g.played {
+                    ui.painter().text(egui::pos2(rect.right() - 8.0, y), egui::Align2::RIGHT_CENTER, widgets::score(world, m), theme::bold(12.0), theme::TEXT);
+                }
+            }
+        });
     });
 }
 
@@ -526,7 +529,7 @@ pub fn pre_season_window(s: &mut CareerScreen, state: &mut PreSeasonState, ctx: 
     let mut started = false;
     // the window has no way out but its button
     let mut open = true;
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(16);
+    let frame = crate::screens::modkit::window_frame();
     let year = s.career.world.game.start_year + s.career.world.season() - 1;
     motion::dialog(ctx, "pre-season", &mut open, egui::vec2(900.0, 620.0), frame, |ui, _| {
         ui.horizontal(|ui| {

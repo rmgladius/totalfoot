@@ -140,7 +140,8 @@ pub fn page(s: &mut CareerScreen, state: &mut CodesState, ui: &mut egui::Ui, t: 
             .hint_text(t.text("codes-placeholder", None))
             .font(theme::bold(15.0))
             .char_limit(32)
-            .desired_width(ui.available_width() - 130.0)
+            // as a tab, in a block over the window's width: the field keeps a code's size
+            .desired_width(if tab { (ui.available_width() - 130.0).min(420.0) } else { ui.available_width() - 130.0 })
             // as tall as the button beside it
             .margin(egui::vec2(10.0, 7.0));
         let response = ui.add(edit);

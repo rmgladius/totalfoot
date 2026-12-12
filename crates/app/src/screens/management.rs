@@ -16,7 +16,7 @@ use crate::screens::findings;
 use crate::screens::form::{Question, Reply};
 use crate::screens::modkit::{self, Cell, GOLD, GOLD_DARK};
 use crate::screens::widgets;
-use crate::{format, motion, theme};
+use crate::{format, glyphs, motion, theme};
 use crate::screens::controls;
 
 const TABS: [&str; 7] = [
@@ -102,24 +102,20 @@ impl Default for ManagementState {
 }
 
 pub fn window(s: &mut CareerScreen, state: &mut ManagementState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(16, 12));
     let mut offer: Option<PlayerId> = None;
-    motion::dialog(ctx, "management", open, vec2(980.0, 700.0), frame, |ui, open| {
+    motion::dialog(ctx, "management", open, vec2(980.0, 700.0), modkit::window_frame(), |ui, open| {
         // the header
         let world = &s.career.world;
-        modkit::title(ui, &t.text("management-header", None), 15.0);
-        if let Some(me) = s.career.human_club() {
-            ui.add_space(6.0);
-            let line = t.text("management-subtitle", Some(&args([("club", world.club(me).name.clone()), ("cash", format::money(t, world.club(me).cash)), ("fans", brasfoot_systems::fans::confidence(world).to_string())])));
-            modkit::strong(ui, &line, 16.0, Color32::WHITE);
+        let line = s.career.human_club().map(|me| t.text("management-subtitle", Some(&args([("club", world.club(me).name.clone()), ("cash", format::money(t, world.club(me).cash)), ("fans", brasfoot_systems::fans::confidence(world).to_string())]))));
+        if widgets::title_bar(ui, Some(glyphs::MANAGEMENT), &t.text("management-header", None), |ui| widgets::title_note(ui, line.as_deref())) {
+            *open = false;
         }
-        ui.add_space(8.0);
         let names: Vec<String> = TABS.iter().map(|k| t.text(k, None)).collect();
         if let Some(i) = controls::tabs(ui, &names, state.tab) {
             state.tab = i;
         }
         ui.add_space(8.0);
-        let body = (ui.available_height() - 40.0).max(0.0);
+        let body = ui.available_height();
         ui.allocate_ui(vec2(ui.available_width(), body), |ui| {
             ui.set_min_height(body);
             let Some(me) = s.career.human_club() else {
@@ -134,12 +130,6 @@ pub fn window(s: &mut CareerScreen, state: &mut ManagementState, ctx: &egui::Con
                 4 => loans_tab(ui, s, me, t, files),
                 5 => sponsorship_tab(ui, s, state, t, files),
                 _ => fans_tab(ui, s, t, files),
-            }
-        });
-        ui.add_space(6.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if controls::button(ui, &t.text("management-button-close", None), controls::Kind::Secondary, true).clicked() {
-                *open = false;
             }
         });
     });

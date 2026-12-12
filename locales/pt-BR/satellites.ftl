@@ -54,7 +54,7 @@ credit-rating-ccc = Risco substancial de crédito
 credit-rating-d = Inadimplente / Risco crítico
 
 # The satellites window (bfmod.SatelitesDialog)
-satellites-header = CLUBES SATÉLITES E REDE MULTICLUBES
+satellites-header = Clubes Satélites e Rede Multiclubes
 satellites-no-club = Você não está no comando de um clube no momento.
 satellites-subtitle = { $club }  ·  Caixa: { $cash }  ·  Satélites ativos: { $count } ({ $owned } comprados, { $partners } parcerias)
 satellites-summary = Anuidades de parceria: { $fees }/ano  ·  Redes ativas no mundo: { $links } vínculos
@@ -268,7 +268,7 @@ satellites-detail-ai-loan = { $player } emprestado ao satélite
 satellites-detail-ai-promotion = { $player } (F{ $strength }) puxado pela matriz por { $price }
 satellites-detail-ai-cession = { $player } cedido ao satélite (R$ 0)
 satellites-detail-player-sale = { $player } (F{ $strength }) vendido ao { $buyer } por { $price }
-satellites-assets-header = INSTALAÇÕES E PATRIMÔNIO DO SATÉLITE
+satellites-assets-header = Instalações e Patrimônio do Satélite
 satellites-assets-subtitle = { $club }  ·  Caixa da Matriz ({ $parent }): { $cash }
 satellites-assets-intro = Financie a modernização da infraestrutura do satélite diretamente com os recursos da matriz.
 satellites-assets-pillar = { $pillar }  ·  Nível { $level } / 5 ({ $name })

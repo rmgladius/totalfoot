@@ -381,7 +381,7 @@ fn auto_number(world: &mut World, club: ClubId) {
 pub fn number_window(s: &mut CareerScreen, state: &mut NumberState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
     motion::dialog(ctx, "squad-numbers", open, egui::vec2(540.0, 460.0), frame, |ui, open| {
-        if widgets::dialog_title(ui, files, None, &t.text("squad-numbers-title", None)) {
+        if widgets::dialog_title(ui, files, Some(glyphs::USERS), &t.text("squad-numbers-title", None)) {
             *open = false;
         }
         ui.add_space(6.0);

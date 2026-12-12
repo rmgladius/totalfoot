@@ -136,11 +136,12 @@ pub fn window(s: &mut CareerScreen, state: &mut AwardsState, ctx: &egui::Context
     let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(0);
     let world = &s.career.world;
     motion::dialog(ctx, "awards", open, SIZE, frame, |ui, open| {
-        header(ui, t, files, world, state);
+        header(ui, t, files, world, state, open);
         egui::Frame::new().inner_margin(egui::Margin { left: 14, right: 14, top: 10, bottom: 0 }).show(ui, |ui| {
             tabs(ui, t, state);
             ui.add_space(8.0);
-            let body = (ui.available_height() - 52.0).max(0.0);
+            // the bottom bar only while announcing (Continuar); otherwise the X closes it
+            let body = (ui.available_height() - if state.announcing { 52.0 } else { 14.0 }).max(0.0);
             ui.allocate_ui(vec2(ui.available_width(), body), |ui| {
                 ui.set_min_height(body);
                 match state.tab {
@@ -184,14 +185,15 @@ pub fn window(s: &mut CareerScreen, state: &mut AwardsState, ctx: &egui::Context
                     Tab::SuperMundial => super_mundial_tab(ui, t, files, world, state),
                 }
             });
-            // the bottom bar: Continuar or Fechar on the right
-            ui.add_space(10.0);
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                let key = if state.announcing { "awards-ceremony-button-continue" } else { "awards-ceremony-button-close" };
-                if controls::button(ui, &t.text(key, None), controls::Kind::Primary, true).clicked() {
-                    *open = false;
-                }
-            });
+            // the bottom bar: Continuar on the right, while the awards are announced
+            if state.announcing {
+                ui.add_space(10.0);
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                    if controls::button(ui, &t.text("awards-ceremony-button-continue", None), controls::Kind::Primary, true).clicked() {
+                        *open = false;
+                    }
+                });
+            }
         });
         if ui.input(|i| i.key_pressed(egui::Key::Escape) || i.key_pressed(egui::Key::Enter)) {
             *open = false;
@@ -202,7 +204,7 @@ pub fn window(s: &mut CareerScreen, state: &mut AwardsState, ctx: &egui::Context
 /// `cabecalho(Temporada, boolean)`: the Ballon d'Or of the season, the other winners below. Not
 /// in the mod: the banner follows the tab, each award with its own leader and icon; the tabs that
 /// are not an award show their title and what they hold.
-fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &AwardsState) {
+fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &AwardsState, open: &mut bool) {
     let season = &state.season;
     let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), HEADER_HEIGHT), egui::Sense::hover());
     let painter = ui.painter();
@@ -217,6 +219,13 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
     mesh.add_triangle(i, i + 2, i + 3);
     painter.add(egui::Shape::mesh(mesh));
     painter.rect_filled(egui::Rect::from_min_max(pos2(rect.left(), rect.bottom() - 2.0), rect.right_bottom()), 0.0, GOLD_DARK);
+    // the close button, top right, as on every window
+    let close = egui::Rect::from_min_size(pos2(rect.right() - 40.0, rect.top() + 8.0), vec2(30.0, 30.0));
+    let mut corner = ui.new_child(egui::UiBuilder::new().max_rect(close));
+    if widgets::close_button(&mut corner) {
+        *open = false;
+    }
+    let painter = ui.painter();
     let icon = egui::Rect::from_center_size(pos2(rect.left() + 20.0 + ICON / 2.0, rect.center().y - 1.0), vec2(ICON, ICON));
     painter.circle_filled(icon.center(), ICON / 2.0, GOLD_DARK.gamma_multiply(0.35));
     painter.text(icon.center(), egui::Align2::CENTER_CENTER, banner_glyph(state.tab), egui::FontId::new(ICON * 0.52, theme::icons_family()), GOLD);

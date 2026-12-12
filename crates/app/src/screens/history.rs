@@ -10,7 +10,6 @@ use crate::glyphs;
 use crate::screens::career::CareerScreen;
 use crate::screens::{modkit, widgets};
 use crate::{motion, theme};
-use crate::screens::controls;
 
 pub fn window(
     s: &mut CareerScreen,
@@ -19,7 +18,7 @@ pub fn window(
     files: &GameFiles,
     open: &mut bool,
 ) {
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(16);
+    let frame = crate::screens::modkit::window_frame();
     motion::dialog(ctx, "history_dialog", open, egui::vec2(780.0, 520.0), frame, |ui, open| {
         page(s, ui, t, files, Some(open));
     });
@@ -77,21 +76,12 @@ pub fn page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &Gam
         .collect();
     let columns = modkit::columns(t, &[("history-col-date", 90.0), ("history-col-player", 200.0), ("history-col-from", 180.0), ("history-col-to", 180.0), ("history-col-fee", 130.0)]);
     // on a page of a window with tabs, no footer of its own
-    let area = modkit::rest(ui, if open.is_some() { 44.0 } else { 0.0 });
+    let area = modkit::rest(ui, 0.0);
     modkit::block(ui, area, None, |ui| {
         if rows.is_empty() {
             modkit::empty_note(ui, &t.text("history-empty", None));
         } else {
             modkit::table(ui, files, "history-transfers", &columns, &rows, false);
         }
-    });
-    let Some(open) = open else { return };
-    ui.add_space(10.0);
-    crate::screens::menu::bar(ui, 34.0, |ui| {
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if controls::button(ui, &t.text("history-button-close", None), controls::Kind::Primary, true).clicked() {
-                *open = false;
-            }
-        });
     });
 }

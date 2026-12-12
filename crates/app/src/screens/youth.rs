@@ -12,7 +12,7 @@ use crate::glyphs;
 use crate::screens::career::CareerScreen;
 use crate::screens::controls;
 use crate::screens::form::{Question, Reply};
-use crate::screens::modkit::{self, GOLD, GOLD_DARK};
+use crate::screens::modkit::{self, GOLD};
 use crate::screens::{findings, player_table};
 use brasfoot_systems::academy;
 use brasfoot_systems::scouts::{self, ScoutError};
@@ -101,10 +101,7 @@ pub fn window(
     files: &GameFiles,
     open: &mut bool,
 ) {
-    let frame = egui::Frame::new()
-        .fill(theme::PANEL)
-        .stroke(Stroke::new(1.0, GOLD_DARK))
-        .inner_margin(16);
+    let frame = crate::screens::modkit::window_frame();
 
     motion::dialog(ctx, "youth_dialog", open, vec2(1240.0, 690.0), frame, |ui, open| {
         body(s, opt_state, ui, t, files, open);

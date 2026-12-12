@@ -5,12 +5,13 @@
 use brasfoot_i18n::{Translator, args, labels};
 use brasfoot_model::ids::ClubId;
 use brasfoot_model::world::World;
-use eframe::egui::{self, Color32, vec2};
+use eframe::egui::{self, vec2};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
 use crate::screens::modkit::{self, Cell};
-use crate::{format, motion, theme};
+use crate::screens::widgets;
+use crate::{format, glyphs, motion, theme};
 use crate::screens::controls;
 
 const TABS: [&str; 5] = ["market-tab-fortunes", "market-tab-sponsors", "market-tab-deals", "market-tab-spenders", "market-tab-owners"];
@@ -75,23 +76,21 @@ fn season_deals(world: &World) -> Vec<Deal> {
 }
 
 pub fn window(s: &mut CareerScreen, state: &mut MarketState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(16, 12));
-    motion::dialog(ctx, "market", open, vec2(980.0, 700.0), frame, |ui, open| {
+    motion::dialog(ctx, "market", open, vec2(980.0, 700.0), modkit::window_frame(), |ui, open| {
         let world = &s.career.world;
-        modkit::title(ui, &t.text("market-header", Some(&args([("year", brasfoot_systems::economy::year(world).to_string())]))), 15.0);
-        ui.add_space(6.0);
-        modkit::text(ui, &t.text("market-note", None), 12.0, theme::MUTED);
-        if let Some(me) = s.career.human_club() {
-            ui.add_space(8.0);
-            modkit::strong(ui, &t.text("market-cash", Some(&args([("club", world.club(me).name.clone()), ("cash", format::money(t, world.club(me).cash))]))), 16.0, Color32::WHITE);
+        let title = t.text("market-header", Some(&args([("year", brasfoot_systems::economy::year(world).to_string())])));
+        let cash = s.career.human_club().map(|me| t.text("market-cash", Some(&args([("club", world.club(me).name.clone()), ("cash", format::money(t, world.club(me).cash))]))));
+        if widgets::title_bar(ui, Some(glyphs::MARKET), &title, |ui| widgets::title_note(ui, cash.as_deref())) {
+            *open = false;
         }
-        ui.add_space(8.0);
+        modkit::text(ui, &t.text("market-note", None), 12.0, theme::MUTED);
+        ui.add_space(10.0);
         let names: Vec<String> = TABS.iter().map(|k| t.text(k, None)).collect();
         if let Some(i) = controls::tabs(ui, &names, state.tab) {
             state.tab = i;
         }
         ui.add_space(8.0);
-        let body = (ui.available_height() - 40.0).max(0.0);
+        let body = ui.available_height();
         ui.allocate_ui(vec2(ui.available_width(), body), |ui| {
             ui.set_min_height(body);
             match state.tab {
@@ -100,12 +99,6 @@ pub fn window(s: &mut CareerScreen, state: &mut MarketState, ctx: &egui::Context
                 2 => deals(ui, s, t, files),
                 3 => spenders(ui, s, t, files),
                 _ => owners(ui, s, t, files),
-            }
-        });
-        ui.add_space(6.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if controls::button(ui, &t.text("market-button-close", None), controls::Kind::Secondary, true).clicked() {
-                *open = false;
             }
         });
     });

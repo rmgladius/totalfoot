@@ -48,7 +48,7 @@ pub fn page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &Gam
         ui.horizontal(|ui| {
             widgets::crest(ui, files, world, club, 28.0);
             ui.add_space(4.0);
-            if widgets::dialog_title(ui, files, None, &title) {
+            if widgets::dialog_title(ui, files, Some(glyphs::TROPHY), &title) {
                 *open = false;
             }
         });

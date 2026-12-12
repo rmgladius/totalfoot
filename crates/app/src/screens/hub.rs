@@ -250,12 +250,13 @@ fn page(s: &mut CareerScreen, state: &mut HubState, ui: &mut egui::Ui, t: &Trans
         }
         Page::Preferences => preferences::options_page(s, ui, t, files),
         Page::PatchNotes => preferences::patch_notes(ui, t),
-        Page::Codes => centered(ui, 560.0, |ui| codes::page(s, &mut state.codes, ui, t, files, None)),
+        // in the block of the window, as the version notes and the preferences
+        Page::Codes => modkit::boxed(ui, None, true, |ui| codes::page(s, &mut state.codes, ui, t, files, None)),
         Page::Updates => {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let mut restart = false;
-                centered(ui, 820.0, |ui| restart = crate::screens::updates::page(ui, t, None));
+                modkit::boxed(ui, None, true, |ui| restart = crate::screens::updates::page(ui, t, None));
                 return restart;
             }
         }

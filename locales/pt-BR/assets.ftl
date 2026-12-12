@@ -62,7 +62,7 @@ assets-campaign-2 = Excursão Internacional (EUA / Ásia / Oriente Médio)
 assets-campaign-3 = Festival Global da Marca e Tour Mundial
 
 # The stadium and assets window (bfmod.PatrimonioDialog)
-assets-header = ESTÁDIO E PATRIMÔNIO — { $club }
+assets-header = Estádio e Patrimônio - { $club }
 assets-summary = Caixa: { $cash }   ·   { $stadium } ({ $capacity } / { $limit } lugares)   ·   Manutenção mensal: { $upkeep }
 assets-tab-stadium = Estádio e Arena
 assets-tab-infra = Infraestrutura (CT e Base)

@@ -142,8 +142,7 @@ pub fn block_filled(ui: &mut egui::Ui, rect: egui::Rect, title: Option<&str>, fi
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).layout(egui::Layout::top_down(egui::Align::Min)));
     child.set_clip_rect(inner.expand(2.0).intersect(ui.clip_rect()));
     if let Some(text) = title {
-        child.label(egui::RichText::new(text.to_uppercase()).font(theme::bold(12.5)).color(GOLD));
-        child.add_space(8.0);
+        block_title(&mut child, text);
     }
     add(&mut child);
 }
@@ -208,6 +207,55 @@ fn split(total: f32, shares: &[f32], gap: f32) -> Vec<(f32, f32)> {
 /// A table's column titles from their keys and the original's widths.
 pub fn columns(t: &Translator, specs: &[(&str, f32)]) -> Vec<(String, f32)> {
     specs.iter().map(|(key, w)| (t.text(key, None), *w)).collect()
+}
+
+/// Not in the mod: the block of every window, laid in the flow: [`card`]'s fill and border over
+/// the whole width, the title in gold capitals (as [`block`]'s), then the contents. With
+/// `fill`, it grows down to the bottom of the room left.
+pub fn boxed<R>(ui: &mut egui::Ui, title: Option<&str>, fill: bool, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    let bottom = ui.max_rect().bottom();
+    card()
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if fill {
+                // the card's lower margin and border
+                ui.set_min_height((bottom - ui.min_rect().top() - 11.0).max(0.0));
+            }
+            if let Some(text) = title {
+                block_title(ui, text);
+            }
+            add(ui)
+        })
+        .inner
+}
+
+/// A block's title: gold capitals, then a gap.
+pub fn block_title(ui: &mut egui::Ui, text: &str) {
+    ui.label(egui::RichText::new(text.to_uppercase()).font(theme::bold(12.5)).color(GOLD));
+    ui.add_space(8.0);
+}
+
+/// Not in the mod: a form's line, its label in a column `width` wide, so the fields of the lines
+/// start at the same place. [`label_width`] gives the column.
+pub fn field_row(ui: &mut egui::Ui, label: &str, width: f32, add: impl FnOnce(&mut egui::Ui)) {
+    ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(vec2(width, 28.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+            ui.set_min_size(vec2(width, 28.0));
+            ui.label(egui::RichText::new(label).font(theme::regular(12.0)).color(theme::MUTED));
+        });
+        add(ui);
+    });
+}
+
+/// The column of [`field_row`]'s labels: the widest and a gap.
+pub fn label_width(ui: &egui::Ui, labels: &[String]) -> f32 {
+    labels.iter().map(|l| ui.painter().layout_no_wrap(l.clone(), theme::regular(12.0), Color32::WHITE).size().x).fold(0.0, f32::max) + 12.0
+}
+
+/// Not in the mod: the frame of every window: the window's fill, its border and corners, and the
+/// room inside.
+pub fn window_frame() -> egui::Frame {
+    egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16)
 }
 
 /// `card()`: a panel with the border of the mod's cards.

@@ -1,7 +1,7 @@
 # The club management window (bfmod.GestaoDialog, bfmod.DesempenhoPainel) and the performance
 # analysis (bfmod.Desempenho)
 
-management-header = GESTÃO DO CLUBE
+management-header = Gestão do Clube
 management-subtitle = { $club }: { $cash } em caixa   ·   torcida { $fans }/100
 management-tab-performance = Desempenho
 management-tab-staff = Comissão técnica

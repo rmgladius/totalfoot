@@ -17,7 +17,8 @@ use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
 use crate::screens::form::{Question, Reply};
 use crate::screens::modkit::{self, Cell, GOLD, GOLD_DARK, GREEN, SOFT};
-use crate::{format, motion, theme};
+use crate::screens::widgets;
+use crate::{format, glyphs, motion, theme};
 use crate::screens::controls;
 
 /// `nomesSetores`
@@ -133,7 +134,7 @@ fn upkeep(p: Pillar, level: i32) -> i64 {
 }
 
 pub fn window(s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(18, 14));
+    let frame = crate::screens::modkit::window_frame();
     motion::dialog(ctx, "assets", open, vec2(1020.0, 690.0), frame, |ui, open| {
         let career = &mut s.career;
         let data = career.systems.with(&mut career.world, &mut career.runtime, |m| m.assets_data(club));
@@ -142,7 +143,7 @@ pub fn window(s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, ctx: 
         let Some(stadium) = world.club(club).stadium else { return };
         let st = world.stadium(stadium);
         // the header: the title, and the summary on the right (below it when there is no room)
-        let name = world.club(club).name.to_uppercase();
+        let name = world.club(club).name.clone();
         let capacity: i32 = st.capacity.iter().sum();
         let summary = t.text(
             "assets-summary",
@@ -154,12 +155,9 @@ pub fn window(s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, ctx: 
                 ("upkeep", format::mi(t, upkeep_total)),
             ])),
         );
-        ui.horizontal_wrapped(|ui| {
-            ui.label(egui::RichText::new(t.text("assets-header", Some(&args([("club", name)])))).font(theme::bold(18.0)).color(GOLD));
-            ui.add_space(12.0);
-            ui.label(egui::RichText::new(summary).font(theme::regular(12.0)).color(theme::MUTED));
-        });
-        ui.add_space(8.0);
+        if widgets::title_bar(ui, Some(glyphs::STADIUM), &t.text("assets-header", Some(&args([("club", name)]))), |ui| widgets::title_note(ui, Some(&summary))) {
+            *open = false;
+        }
         let names: Vec<String> = TABS.iter().map(|k| t.text(k, None)).collect();
         if let Some(i) = controls::tabs(ui, &names, state.tab) {
             state.tab = i;
@@ -182,15 +180,7 @@ pub fn window(s: &mut CareerScreen, state: &mut AssetsState, club: ClubId, ctx: 
         });
         // not in the mod: the tip wraps in the room the button leaves, never under it
         crate::screens::menu::bar(ui, footer - 4.0, |ui| {
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                if controls::button(ui, &t.text("assets-button-close", None), controls::Kind::Secondary, true).clicked() {
-                    *open = false;
-                }
-                ui.add_space(16.0);
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                    ui.add(egui::Label::new(egui::RichText::new(t.text("assets-tip", None)).font(theme::regular(11.0)).color(theme::MUTED)).wrap());
-                });
-            });
+            ui.add(egui::Label::new(egui::RichText::new(t.text("assets-tip", None)).font(theme::regular(11.0)).color(theme::MUTED)).wrap());
         });
         if state.open_youth || state.open_classic {
             *open = false;

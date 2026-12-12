@@ -416,10 +416,24 @@ pub fn dialog_title(ui: &mut egui::Ui, files: &GameFiles, icon: Option<&str>, ti
 
 /// `dialog_title` with more after the title (a counter, a status).
 pub fn dialog_title_with(ui: &mut egui::Ui, files: &GameFiles, icon: Option<&str>, title: &str, after: impl FnOnce(&mut egui::Ui)) -> bool {
+    let _ = files;
+    title_bar(ui, icon, title, after)
+}
+
+/// What a window says after its title, in the title row (the club, its cash): muted and smaller.
+pub fn title_note(ui: &mut egui::Ui, text: Option<&str>) {
+    if let Some(text) = text {
+        ui.add_space(12.0);
+        ui.label(egui::RichText::new(text).font(theme::regular(12.5)).color(theme::MUTED));
+    }
+}
+
+/// The title row of every window: its icon, its title, `after` it, and the close button on the
+/// right. True when it was clicked.
+pub fn title_bar(ui: &mut egui::Ui, icon: Option<&str>, title: &str, after: impl FnOnce(&mut egui::Ui)) -> bool {
     let mut close = false;
     // a row of fixed height, so the title, the buttons after it and the close button share a center
     crate::screens::menu::bar(ui, 32.0, |ui| {
-        let _ = files;
         if let Some(glyph) = icon {
             icon_glyph(ui, glyph, 24.0, theme::ACCENT);
             ui.add_space(6.0);

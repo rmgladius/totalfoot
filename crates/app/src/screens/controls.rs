@@ -56,13 +56,21 @@ fn tab_sized(ui: &mut egui::Ui, text: &str, active: bool, enabled: bool, not_por
     painted(ui, text, theme::bold(12.0), vec2(width, 28.0), Look::Tab { active }, enabled, not_ported)
 }
 
+/// A choice of [`segmented`], `width` wide.
+fn choice(ui: &mut egui::Ui, text: &str, active: bool, enabled: bool, tip: &str, width: f32) -> egui::Response {
+    painted(ui, text, theme::bold(12.0), vec2(width, 28.0), Look::Choice { active }, enabled, tip)
+}
+
 /// How a drawn button is painted.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Look {
     Primary,
     Secondary,
-    /// A tab or a choice: gold when on, a card when off.
+    /// A tab: gold when on, a card when off.
     Tab { active: bool },
+    /// A choice of [`segmented`]: gold when on, outlined when off, so it reads as a button on a
+    /// card too (on one, the card's fill of a tab vanished).
+    Choice { active: bool },
 }
 
 /// Not in the original's look (egui's own button): a button drawn here, so its text is always
@@ -78,7 +86,7 @@ fn painted_padded(ui: &mut egui::Ui, text: &str, font: egui::FontId, min: egui::
     let ink = match (enabled, look) {
         (false, _) => theme::MUTED,
         (true, Look::Primary) => Color32::WHITE,
-        (true, Look::Tab { active: true }) => theme::HEADER,
+        (true, Look::Tab { active: true } | Look::Choice { active: true }) => theme::HEADER,
         (true, _) => theme::TEXT,
     };
     let galley = ui.painter().layout_no_wrap(text.to_owned(), font, ink);
@@ -93,11 +101,13 @@ fn painted_padded(ui: &mut egui::Ui, text: &str, font: egui::FontId, min: egui::
                 let fill = if down { theme::ACCENT_DOWN } else if hot { theme::ACCENT_HOVER } else { theme::ACCENT };
                 (fill, Stroke::NONE, 8.0)
             }
-            Look::Tab { active: true } => (GOLD, Stroke::NONE, 6.0),
-            Look::Tab { active: false } => (if hot { theme::CARD_HOVER } else { theme::CARD }, Stroke::NONE, 6.0),
+            Look::Tab { active: true } | Look::Choice { active: true } => (GOLD, Stroke::NONE, 6.0),
+            Look::Choice { active: false } => (if hot { theme::CARD_HOVER } else { theme::PANEL_HIGH }, Stroke::new(1.0, if hot { theme::MUTED } else { theme::GRID }), 6.0),
+            // a tab and a secondary button stand out on a block (the card's fill) as on the window
+            Look::Tab { active: false } => (if hot { theme::CARD_HOVER } else { theme::PANEL_HIGH }, Stroke::new(1.0, theme::BORDER), 6.0),
             _ => {
-                let fill = if down { theme::PANEL_HIGH } else if hot { theme::CARD_HOVER } else { theme::CARD };
-                (fill, Stroke::new(1.0, if hot { theme::GRID } else { theme::BORDER }), 8.0)
+                let fill = if down { theme::CARD } else if hot { theme::CARD_HOVER } else { theme::PANEL_HIGH };
+                (fill, Stroke::new(1.0, if hot { theme::MUTED } else { theme::GRID }), 8.0)
             }
         };
         let p = ui.painter();
@@ -152,7 +162,7 @@ pub fn segmented_upto(ui: &mut egui::Ui, choices: &[String], selected: usize, ma
         ui.spacing_mut().item_spacing.x = 4.0;
         for (i, text) in choices.iter().enumerate() {
             let on = i <= max;
-            if tab_sized(ui, text, i == selected, on, if on { "" } else { tip }, width).clicked() && on && i != selected {
+            if choice(ui, text, i == selected, on, if on { "" } else { tip }, width).clicked() && on && i != selected {
                 clicked = Some(i);
             }
         }
@@ -172,7 +182,7 @@ pub fn segmented_at(ui: &mut egui::Ui, choices: &[String], selected: usize, widt
     ui.horizontal(|ui| {
         ui.spacing_mut().item_spacing.x = 4.0;
         for (i, text) in choices.iter().enumerate() {
-            if tab_sized(ui, text, i == selected, true, "", width).clicked() && i != selected {
+            if choice(ui, text, i == selected, true, "", width).clicked() && i != selected {
                 clicked = Some(i);
             }
         }

@@ -73,15 +73,46 @@ fn backdrop(p: &Painter, rect: Rect) {
 /// The app's name with its mark, centered.
 /// TotalFoot's logo `height` points tall, in its own proportions (776 x 192). The picture is
 /// much bigger than it is shown: mipmaps keep its edges smooth when it is made small.
+/// TotalFoot's logo drawn at each height it is shown at (tools/icon/icon.py, `LOGO_HEIGHTS`): shrunk
+/// by the graphics card from the big one, its letters came out jagged on some screens.
+const LOGOS: [(&[u8], &str); 10] = [
+    (include_bytes!("../../assets/logo/logo-38.png"), "bytes://totalfoot-logo-38.png"),
+    (include_bytes!("../../assets/logo/logo-48.png"), "bytes://totalfoot-logo-48.png"),
+    (include_bytes!("../../assets/logo/logo-57.png"), "bytes://totalfoot-logo-57.png"),
+    (include_bytes!("../../assets/logo/logo-64.png"), "bytes://totalfoot-logo-64.png"),
+    (include_bytes!("../../assets/logo/logo-67.png"), "bytes://totalfoot-logo-67.png"),
+    (include_bytes!("../../assets/logo/logo-76.png"), "bytes://totalfoot-logo-76.png"),
+    (include_bytes!("../../assets/logo/logo-80.png"), "bytes://totalfoot-logo-80.png"),
+    (include_bytes!("../../assets/logo/logo-96.png"), "bytes://totalfoot-logo-96.png"),
+    (include_bytes!("../../assets/logo/logo-112.png"), "bytes://totalfoot-logo-112.png"),
+    (include_bytes!("../../assets/logo/logo-128.png"), "bytes://totalfoot-logo-128.png"),
+];
+
+/// A PNG's size in pixels, from its header.
+fn png_size(bytes: &[u8]) -> egui::Vec2 {
+    let word = |at: usize| u32::from_be_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]) as f32;
+    vec2(word(16), word(20))
+}
+
+/// The logo `height` points tall: the drawing of that many pixels of the screen, laid on whole
+/// pixels so each of its pixels is one of the screen's.
 pub fn logo(ui: &mut egui::Ui, height: f32) -> egui::Response {
-    let size = vec2((height * 776.0 / 192.0).round(), height);
-    let image = egui::Image::from_bytes("bytes://totalfoot-logo.png", &include_bytes!("../../assets/logo.png")[..]).texture_options(crate::game_files::FLAG_TEXTURE).fit_to_exact_size(size);
-    ui.add(image)
+    let ppp = ui.ctx().pixels_per_point();
+    let wanted = (height * ppp).round();
+    let (bytes, uri) = LOGOS.iter().find(|(b, _)| png_size(b).y >= wanted).unwrap_or(&LOGOS[LOGOS.len() - 1]);
+    let pixels = png_size(bytes);
+    let exact = pixels.y == wanted;
+    let size = if exact { pixels / ppp } else { pixels * (height / pixels.y) };
+    let (rect, response) = ui.allocate_exact_size(size, egui::Sense::hover());
+    let min = (rect.min.to_vec2() * ppp).round() / ppp;
+    let options = if exact { egui::TextureOptions::LINEAR } else { crate::game_files::FLAG_TEXTURE };
+    egui::Image::from_bytes(*uri, *bytes).texture_options(options).paint_at(ui, egui::Rect::from_min_size(min.to_pos2(), size));
+    response
 }
 
 pub fn brand(ui: &mut egui::Ui, t: &Translator, subtitle: Option<&str>) {
     ui.vertical_centered(|ui| {
-        // TotalFoot's logo (assets/logo.png, tools/icon/icon.py): the shield and the name
+        // TotalFoot's logo (assets/logo/, tools/icon/icon.py): the shield and the name
         logo(ui, 64.0).on_hover_text(t.text("app-title", None));
         if let Some(s) = subtitle {
             ui.add_space(2.0);
@@ -293,7 +324,8 @@ pub fn tag(ui: &mut egui::Ui, text: &str, color: Color32, size: f32) -> egui::Re
 
 /// A rounded panel for a group of settings.
 pub fn panel() -> egui::Frame {
-    egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16)
+    // the same block as the windows' (modkit::card), so every screen has one kind of block
+    crate::screens::modkit::card()
 }
 
 /// A panel's title, with room on the right for `add_right` (small actions).

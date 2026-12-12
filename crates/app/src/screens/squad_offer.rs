@@ -25,7 +25,7 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
     let Some(&offer) = s.career.systems.squad_offers.first() else { return };
     let mut open = true;
     let mut answer = None;
-    let frame = egui::Frame::new().fill(theme::PANEL).stroke(egui::Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
+    let frame = crate::screens::modkit::window_frame();
     motion::dialog(ctx, "squad-offer", &mut open, egui::vec2(560.0, 470.0), frame, |ui, open| {
         let title = if offer.loan { "squad-offer-title-loan" } else { "squad-offer-title-sale" };
         if widgets::dialog_title(ui, files, Some(glyphs::MARKET), &t.text(title, None)) {

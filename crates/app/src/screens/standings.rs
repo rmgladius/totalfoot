@@ -10,12 +10,12 @@ use eframe::egui::{self, Color32};
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
 use crate::screens::widgets::{self, crest};
-use crate::{format, motion, theme, view};
+use crate::screens::modkit;
+use crate::{format, glyphs, motion, theme, view};
 use crate::screens::controls;
 
 pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL);
-    motion::dialog(ctx, "tables", open, egui::vec2(953.0, 735.0), frame, |ui, open| body(s, ui, t, files, open));
+    motion::dialog(ctx, "tables", open, egui::vec2(953.0, 735.0), modkit::window_frame(), |ui, open| body(s, ui, t, files, open));
 }
 
 fn competition_category(world: &World, c: brasfoot_model::ids::CompetitionId) -> usize {
@@ -114,36 +114,25 @@ fn body(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFil
     let active_cat = current.map(|c| competition_category(world, c)).unwrap_or(0);
     let mut picked_cat = None;
 
-    ui.add_space(12.0);
-    // the top bar: the category buttons, the year and the X
-    egui::Frame::new()
-        .fill(theme::BACKGROUND)
-        .corner_radius(8)
-        .inner_margin(egui::Margin::symmetric(12, 6))
-        .show(ui, |ui| {
-            ui.set_width(ui.available_width());
-            ui.horizontal(|ui| {
-                for (cat, key) in [
-                    (0, "tables-tab-national"),
-                    (1, "tables-tab-international"),
-                    (2, "tables-tab-national-teams"),
-                ] {
-                    let has_any = competitions.iter().any(|&c| competition_category(world, c) == cat);
-                    if controls::tab(ui, &t.text(key, None), active_cat == cat, has_any, "").clicked() {
-                        picked_cat = Some(cat);
-                    }
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if widgets::close_button(ui) {
-                        *open = false;
-                    }
-                    ui.add_space(12.0);
-                    let year = s.career.runtime.clock.fields(world.today_millis()).year;
-                    ui.label(egui::RichText::new(year.to_string()).font(theme::bold(14.0)).color(Color32::WHITE));
-                });
-            });
-        });
-    ui.add_space(14.0);
+    // the title row of every window, the year after the title; the categories are its tabs
+    let year = s.career.runtime.clock.fields(world.today_millis()).year.to_string();
+    if widgets::title_bar(ui, Some(glyphs::TABLES), &t.text("toolbar-tables", None), |ui| widgets::title_note(ui, Some(&year))) {
+        *open = false;
+    }
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        for (cat, key) in [
+            (0, "tables-tab-national"),
+            (1, "tables-tab-international"),
+            (2, "tables-tab-national-teams"),
+        ] {
+            let has_any = competitions.iter().any(|&c| competition_category(world, c) == cat);
+            if controls::tab(ui, &t.text(key, None), active_cat == cat, has_any, "").clicked() {
+                picked_cat = Some(cat);
+            }
+        }
+    });
+    ui.add_space(10.0);
     if let Some(cat) = picked_cat
         && let Some(&first) = competitions.iter().find(|&&c| competition_category(world, c) == cat)
     {
@@ -163,11 +152,12 @@ fn body(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFil
     let mut show_rounds = s.standings_rounds;
     let mut chosen = current;
     let mut stage_index = s.standings_stage.min(stages.len().saturating_sub(1));
+    // the columns take the window's room: the right one 300 wide, the left one the rest
+    let left = (ui.available_width() - 300.0 - 14.0).max(400.0);
+    let height = ui.available_height();
     ui.horizontal_top(|ui| {
-        ui.add_space(14.0);
-        // the left column (610 wide)
         ui.vertical(|ui| {
-            ui.set_width(610.0);
+            ui.set_width(left);
             ui.horizontal(|ui| {
                 if let Some(c) = widgets::competition_picker(ui, t, files, world, "competition", 290.0, Some(current), widgets::competition_name(t, world, current), &cat_competitions) {
                     chosen = c;
@@ -184,7 +174,7 @@ fn body(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFil
                 }
             });
             ui.add_space(14.0);
-            egui::ScrollArea::vertical().id_salt("table").max_height(570.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().id_salt("table").max_height(ui.available_height().min(height - 44.0)).show(ui, |ui| {
                 if let Some(&stage) = stages.get(stage_index) {
                     match world.stage(stage).class {
                         StageKind::League => league(s, ui, t, files, stage),
@@ -204,8 +194,9 @@ fn body(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFil
             ui.set_width(300.0);
             let league_stage = stages.get(stage_index).filter(|&&st| world.stage(st).class == StageKind::League).copied();
             let rounds = show_rounds && league_stage.is_some();
-            egui::ScrollArea::vertical().id_salt("right").max_height(580.0).show(ui, |ui| {
-                ui.set_min_height(580.0);
+            let room = (height - 40.0).max(120.0);
+            egui::ScrollArea::vertical().id_salt("right").max_height(room).show(ui, |ui| {
+                ui.set_min_height(room);
                 if rounds {
                     rounds_list(world, &s.career.runtime.clock, ui, t, league_stage.expect("checked"));
                 } else {
@@ -385,16 +376,18 @@ fn league(s: &CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles
     let groups = view::standings(world, stage);
     let zones = stage_zones(world, t, stage);
     let columns = ["tables-column-points", "tables-column-games", "tables-column-wins", "tables-column-draws", "tables-column-losses", "tables-column-for", "tables-column-against", "tables-column-difference"];
-    let xs = [188.0, 218.0, 248.0, 278.0, 308.0, 342.0, 376.0, 410.0];
+    // the table fills its column: the room past 566 goes to the club names
+    let table_width = ui.available_width().max(566.0);
+    let name_right = 186.0 + (table_width - 566.0);
+    let xs = [188.0, 218.0, 248.0, 278.0, 308.0, 342.0, 376.0, 410.0].map(|x| x + name_right - 186.0);
     // not in the game: the last five results of each club, the latest on the right
-    let form_x = 450.0;
-    let table_width = 566.0;
+    let form_x = 450.0 + name_right - 186.0;
     let form = recent_form(world, stage);
     ui.spacing_mut().item_spacing.y = 0.0;
     for (g, rows) in groups.iter().enumerate() {
         // `components.aw`: the group's header
         let (rect, _) = ui.allocate_exact_size(egui::vec2(table_width, 24.0), egui::Sense::hover());
-        ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left() + 186.0, rect.top()), rect.max), 0.0, theme::HEADER);
+        ui.painter().rect_filled(egui::Rect::from_min_max(egui::pos2(rect.left() + name_right, rect.top()), rect.max), 0.0, theme::HEADER);
         if groups.len() > 1 {
             ui.painter().text(rect.left_center() + egui::vec2(4.0, 0.0), egui::Align2::LEFT_CENTER, t.text("tables-group-letter", Some(&args([("letter", ((b'A' + g as u8) as char).to_string())]))), theme::bold(12.0), theme::TEXT);
         }
@@ -414,9 +407,9 @@ fn league(s: &CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles
             }
             let band_color = if groups.len() == 1 { band(&zones, i, n) } else { theme::BAND_NEUTRAL };
             p.rect_filled(egui::Rect::from_min_size(egui::pos2(rect.left() + 25.0, rect.top()), egui::vec2(5.0, rect.height() - 1.0)), 0.0, band_color);
-            let name_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + 32.0, rect.top()), egui::pos2(rect.left() + 186.0, rect.bottom() - 1.0));
+            let name_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + 32.0, rect.top()), egui::pos2(rect.left() + name_right, rect.bottom() - 1.0));
             p.rect_filled(name_rect, 0.0, motion::mix(theme::CARD, theme::CARD_HOVER, hover));
-            let numbers_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + 186.0, rect.top()), egui::pos2(rect.right(), rect.bottom() - 1.0));
+            let numbers_rect = egui::Rect::from_min_max(egui::pos2(rect.left() + name_right, rect.top()), egui::pos2(rect.right(), rect.bottom() - 1.0));
             p.rect_filled(numbers_rect, 0.0, motion::mix(theme::PANEL_HIGH, theme::CARD_HOVER, hover));
             let mut x = name_rect.left() + 4.0;
             if widgets::paint_club_badge(ui, files, world, r.club, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 2.5), egui::vec2(20.0, 20.0))) {

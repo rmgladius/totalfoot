@@ -20,7 +20,7 @@ use crate::screens::modkit::{self, Cell, Choice, GOLD, SOFT};
 use crate::screens::satellite_management::{self as manage, Manage, ManageView};
 use crate::screens::new_game::country_name;
 use crate::screens::widgets;
-use crate::{format, motion, theme};
+use crate::{format, glyphs, motion, theme};
 use crate::screens::controls;
 
 const GREEN: Color32 = Color32::from_rgb(90, 210, 130);
@@ -244,28 +244,22 @@ fn role_key(r: LoanRole) -> &'static str {
 }
 
 pub fn window(s: &mut CareerScreen, state: &mut SatellitesState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(16, 12));
-    motion::dialog(ctx, "satellites", open, vec2(1320.0, 820.0), frame, |ui, open| {
-        header(ui, s, t);
-        ui.add_space(8.0);
+    motion::dialog(ctx, "satellites", open, vec2(1320.0, 820.0), modkit::window_frame(), |ui, open| {
+        if header(ui, s, t) {
+            *open = false;
+        }
         let names: Vec<String> = TABS.iter().map(|k| t.text(k, None)).collect();
         if let Some(i) = controls::tabs(ui, &names, state.tab) {
             state.tab = i;
         }
         ui.add_space(8.0);
-        let body = (ui.available_height() - 40.0).max(0.0);
+        let body = ui.available_height();
         ui.allocate_ui(vec2(ui.available_width(), body), |ui| {
             ui.set_min_height(body);
             match state.tab {
                 0 => mine_tab(ui, s, state, t, files),
                 1 => search_tab(ui, s, state, t, files),
                 _ => networks_tab(ui, s, t, files),
-            }
-        });
-        ui.add_space(6.0);
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            if controls::button(ui, &t.text("satellites-button-close", None), controls::Kind::Secondary, true).clicked() {
-                *open = false;
             }
         });
     });
@@ -357,7 +351,7 @@ fn run(s: &mut CareerScreen, state: &mut SatellitesState, t: &Translator, action
 }
 
 /// The header: the title, the club and its satellites, the fees and the world's links.
-fn header(ui: &mut egui::Ui, s: &mut CareerScreen, t: &Translator) {
+fn header(ui: &mut egui::Ui, s: &mut CareerScreen, t: &Translator) -> bool {
     let career = &mut s.career;
     let mine = career.human_club();
     let (subtitle, summary) = match mine {
@@ -386,12 +380,12 @@ fn header(ui: &mut egui::Ui, s: &mut CareerScreen, t: &Translator) {
             )
         }),
     };
-    modkit::title(ui, &t.text("satellites-header", None), 14.0);
-    ui.add_space(3.0);
-    modkit::strong(ui, &subtitle, 14.0, Color32::WHITE);
+    let close = widgets::title_bar(ui, Some(glyphs::SATELLITES), &t.text("satellites-header", None), |ui| widgets::title_note(ui, Some(&subtitle)));
     if !summary.is_empty() {
         modkit::text(ui, &summary, 12.0, theme::MUTED);
+        ui.add_space(10.0);
     }
+    close
 }
 
 // Tab 1: my satellites. Not the mod's layout: the satellites in cards on the left, the chosen
@@ -1565,14 +1559,15 @@ fn assets_window(s: &mut CareerScreen, state: &mut SatellitesState, sat: ClubId,
         *open = false;
         return;
     };
-    let frame = egui::Frame::new().fill(theme::PANEL).inner_margin(egui::Margin::symmetric(16, 12));
+    let frame = modkit::window_frame();
     let career = &mut s.career;
     let levels: Vec<(Pillar, i32)> = career.systems.with(&mut career.world, &mut career.runtime, |m| Pillar::ALL.iter().map(|&p| (p, m.pillar_level(sat, p))).collect());
     let world = &career.world;
     let mut invest = None;
     motion::dialog(ctx, "satellite-assets", open, vec2(840.0, 560.0), frame, |ui, open| {
-        modkit::title(ui, &t.text("satellites-assets-header", None), 14.0);
-        ui.add_space(4.0);
+        if widgets::title_bar(ui, Some(glyphs::STADIUM), &t.text("satellites-assets-header", None), |_| {}) {
+            *open = false;
+        }
         modkit::strong(ui, &t.text("satellites-assets-subtitle", Some(&args([("club", world.club(sat).name.clone()), ("parent", world.club(me).name.clone()), ("cash", money(t, world.club(me).cash))]))), 13.0, Color32::WHITE);
         modkit::text(ui, &t.text("satellites-assets-intro", None), 12.0, theme::MUTED);
         ui.add_space(10.0);
@@ -1606,11 +1601,6 @@ fn assets_window(s: &mut CareerScreen, state: &mut SatellitesState, sat: ClubId,
             });
             ui.add_space(8.0);
         }
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Max), |ui| {
-            if controls::button(ui, &t.text("satellites-button-close", None), controls::Kind::Secondary, true).clicked() {
-                *open = false;
-            }
-        });
     });
     if let Some((p, next, cost)) = invest {
         let text = t.text(
