@@ -21,13 +21,15 @@ const CLUB_STRIP: f32 = 68.0;
 const MATCH_BLOCK: f32 = 194.0;
 /// The day's buttons: two rows.
 const PLAY: f32 = 76.0;
-/// The player's card on the block under the next match; below it the club's shortcuts go to
-/// one row of icons.
-const CARD: f32 = 330.0;
+/// The player's card on the block under the next match; when the window is too short for it
+/// and the club's shortcuts as a list, the shortcuts go to one row of icons.
+const CARD: f32 = 322.0;
+/// The club's block as one row of icons.
+const CLUB_ROW: f32 = 40.0;
 
 /// Not in the original: the main screen as blocks side by side on one background, none over
-/// another: the club on top; under it, on the left, the next match over the selected player
-/// and, beside them, the squad, all three ending together.
+/// another: the club on top; under it, on the left, the next match, the selected player and the
+/// club's shortcuts and, beside them, the squad, the column and the table ending together.
 pub fn show(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
     let full = ui.available_rect_before_wrap();
     ui.allocate_rect(full, egui::Sense::hover());
@@ -37,8 +39,15 @@ pub fn show(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &Gam
     let body_top = club.bottom() + GAP;
     let next = egui::Rect::from_min_size(egui::pos2(full.left(), body_top), egui::vec2(side, MATCH_BLOCK));
     card(ui, next, egui::Margin::symmetric(14, 12), |ui| match_block(s, ui, t, files));
-    let panel = egui::Rect::from_min_max(egui::pos2(full.left(), next.bottom() + GAP), egui::pos2(full.left() + side, full.bottom()));
-    card(ui, panel, egui::Margin::symmetric(14, 12), |ui| side_panel(s, ui, t, files));
+    let list = shortcuts(s);
+    let listed_height = 24.0 + 26.0 + list.len() as f32 * LINK;
+    let column = full.bottom() - next.bottom() - GAP;
+    let listed = column - listed_height - GAP - 24.0 >= CARD;
+    let links_height = if listed { listed_height } else { CLUB_ROW };
+    let player = egui::Rect::from_min_max(egui::pos2(full.left(), next.bottom() + GAP), egui::pos2(full.left() + side, full.bottom() - links_height - GAP));
+    card(ui, player, egui::Margin::symmetric(14, 12), |ui| player_panel(s, ui, t, files));
+    let links = egui::Rect::from_min_max(egui::pos2(full.left(), player.bottom() + GAP), egui::pos2(full.left() + side, full.bottom()));
+    card(ui, links, egui::Margin::symmetric(14, if listed { 12 } else { 5 }), |ui| club_panel(s, ui, t, &list, listed));
     let table = egui::Rect::from_min_max(egui::pos2(full.left() + side + GAP, body_top), full.right_bottom());
     card(ui, table, egui::Margin::same(1), |ui| {
         egui::ScrollArea::horizontal().id_salt("squad-scroll").show(ui, |ui| squad_table(s, ui, t, files));
@@ -250,46 +259,47 @@ enum Shortcut {
     LeaveNational,
 }
 
-/// The block under the next match: the selected player's card on top (`components.m`), the
-/// club's shortcuts (`Iv`) and the squad count at the bottom. On a short window the shortcuts
-/// are a row of icons, so the card still fits.
-fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
-    let (mut open_record, mut open_loans, mut leave_national) = (false, false, false);
+/// The club's shortcuts on the screen's team.
+fn shortcuts(s: &CareerScreen) -> Vec<Shortcut> {
     let national = s.career.human_national_team().map(|(_, team)| team);
-    // a national team's players belong to their clubs: in its squad they stay selected
-    if s.selected_player.is_some_and(|p| s.career.world.player(p).club != Some(s.club) && !s.career.world.club(s.club).squad.contains(&p)) {
-        s.selected_player = None;
-    }
-    let human = s.career.human_club() == Some(s.club);
-    let mut shortcuts = vec![Shortcut::Trophies, Shortcut::Record];
+    let mut list = vec![Shortcut::Trophies, Shortcut::Record];
     // not in the original: a national team lends no one
     if national != Some(s.club) {
-        shortcuts.push(Shortcut::Loans);
+        list.push(Shortcut::Loans);
     }
     // not in the original: every contract of the squad renewed at once
-    if human {
-        shortcuts.push(Shortcut::RenewAll);
+    if s.career.human_club() == Some(s.club) {
+        list.push(Shortcut::RenewAll);
     }
     // not in the original: the call-up of the national team the human coaches; leaving it, a
     // second click confirms
     if national == Some(s.club) {
-        shortcuts.push(Shortcut::NationalCall);
-        shortcuts.push(Shortcut::LeaveNational);
+        list.push(Shortcut::NationalCall);
+        list.push(Shortcut::LeaveNational);
     }
-    let listed_room = shortcuts.len() as f32 * LINK + 52.0;
-    let listed = ui.available_height() - listed_room >= CARD;
-    let bottom = if listed { listed_room } else { 40.0 };
-    let room = (ui.available_height() - bottom).max(80.0);
-    let opt_p = s.selected_player.or_else(|| listed_squad(&s.career.world, s.club).first().copied());
-    ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), room), egui::Layout::top_down(egui::Align::Min), |ui| {
-        ui.set_min_height(room);
-        if let Some(p) = opt_p {
-            // the card never runs into the shortcuts: on a short window it scrolls
-            egui::ScrollArea::vertical().id_salt("player-card").max_height(room).auto_shrink([false, true]).show(ui, |ui| {
-                player_card(s, ui, t, files, p);
-            });
-        }
+    list
+}
+
+/// The block under the next match: the selected player's card (`components.m`); on a short
+/// window it scrolls.
+fn player_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles) {
+    // a national team's players belong to their clubs: in its squad they stay selected
+    if s.selected_player.is_some_and(|p| s.career.world.player(p).club != Some(s.club) && !s.career.world.club(s.club).squad.contains(&p)) {
+        s.selected_player = None;
+    }
+    let Some(p) = s.selected_player.or_else(|| listed_squad(&s.career.world, s.club).first().copied()) else { return };
+    let room = ui.available_height();
+    let tight = room < CARD + 8.0;
+    egui::ScrollArea::vertical().id_salt("player-card").max_height(room).auto_shrink([false, true]).show(ui, |ui| {
+        player_card(s, ui, t, files, p, tight);
     });
+}
+
+/// The block at the column's foot: the club's shortcuts (`Iv`) under its title and the squad
+/// count; on a short window one row of icons with the count.
+fn club_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, list: &[Shortcut], listed: bool) {
+    let (mut open_record, mut open_loans, mut leave_national) = (false, false, false);
+    let national = s.career.human_national_team().is_some_and(|(_, team)| team == s.club);
     let leave_id = egui::Id::unique(("leave-national-armed", s.club));
     let armed = ui.data(|d| d.get_temp::<bool>(leave_id).unwrap_or(false));
     let look = |shortcut: Shortcut| -> (&'static str, String, Color32) {
@@ -303,23 +313,20 @@ fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
         }
     };
     let (count, short, count_tip) = squad_count(s, t);
+    let width = ui.available_width();
     let mut clicked = None;
     let mut leave_button = None;
-    ui.with_layout(egui::Layout::bottom_up(egui::Align::Min), |ui| {
-        ui.spacing_mut().item_spacing.y = 0.0;
+    ui.spacing_mut().item_spacing = egui::vec2(0.0, 0.0);
+    // the title and the count, or the icons and the count
+    ui.allocate_ui_with_layout(egui::vec2(width, if listed { 18.0 } else { 30.0 }), egui::Layout::left_to_right(egui::Align::Center), |ui| {
         if listed {
-            let label = ui.horizontal(|ui| {
-                widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
-                ui.add_space(6.0);
-                ui.label(egui::RichText::new(&count).font(theme::regular(12.0)).color(theme::MUTED))
-            });
-            if let Some(tip) = &count_tip {
-                label.inner.on_hover_text(tip);
-            }
-            ui.add_space(10.0);
-            for &shortcut in shortcuts.iter().rev() {
+            let title = if national { "home-panel-national" } else { "home-panel-club" };
+            ui.label(egui::RichText::new(t.text(title, None).to_uppercase()).font(theme::bold(10.5)).color(theme::MUTED));
+        } else {
+            ui.spacing_mut().item_spacing.x = 12.0;
+            for &shortcut in list {
                 let (glyph, text, tint) = look(shortcut);
-                let response = link(ui, glyph, &text, tint);
+                let response = widgets::icon_button(ui, glyph, 20.0, tint, true).on_hover_text(text);
                 if response.clicked() {
                     clicked = Some(shortcut);
                 }
@@ -327,33 +334,36 @@ fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
                     leave_button = Some(response);
                 }
             }
-            ui.add_space(6.0);
-        } else {
-            ui.allocate_ui_with_layout(egui::vec2(ui.available_width(), 30.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                ui.spacing_mut().item_spacing.x = 12.0;
-                for &shortcut in &shortcuts {
-                    let (glyph, text, tint) = look(shortcut);
-                    let response = widgets::icon_button(ui, glyph, 20.0, tint, true).on_hover_text(text);
-                    if response.clicked() {
-                        clicked = Some(shortcut);
-                    }
-                    if shortcut == Shortcut::LeaveNational {
-                        leave_button = Some(response);
-                    }
-                }
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
-                    // the row is short: the count alone, its name in the tip
-                    let tip = count_tip.clone().unwrap_or_else(|| count.clone());
-                    ui.label(egui::RichText::new(&short).font(theme::regular(12.0)).color(theme::MUTED)).on_hover_text(tip);
-                    widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
-                });
-            });
-            ui.add_space(6.0);
         }
-        let rect = ui.available_rect_before_wrap();
-        ui.painter().line_segment([egui::pos2(rect.left(), rect.bottom()), egui::pos2(rect.right(), rect.bottom())], Stroke::new(1.0, theme::BORDER));
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
+            let text = if listed { &count } else { &short };
+            let label = ui.label(egui::RichText::new(text).font(theme::regular(12.0)).color(theme::MUTED));
+            match (&count_tip, listed) {
+                (Some(tip), _) => {
+                    label.on_hover_text(tip);
+                }
+                (None, false) => {
+                    label.on_hover_text(&count);
+                }
+                (None, true) => {}
+            }
+            widgets::icon_glyph(ui, glyphs::USERS, 14.0, theme::MUTED);
+        });
     });
+    if listed {
+        ui.add_space(8.0);
+        for &shortcut in list {
+            let (glyph, text, tint) = look(shortcut);
+            let response = link(ui, glyph, &text, tint);
+            if response.clicked() {
+                clicked = Some(shortcut);
+            }
+            if shortcut == Shortcut::LeaveNational {
+                leave_button = Some(response);
+            }
+        }
+    }
     if let Some(button) = leave_button {
         if clicked == Some(Shortcut::LeaveNational) {
             if armed {
@@ -399,7 +409,7 @@ fn side_panel(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &G
     }
 }
 
-/// The squad count under the shortcuts, the same count alone, and its tip. Not in the
+/// The squad count in the club's block, the same count alone, and its tip. Not in the
 /// original: a national team counts up to its call-up.
 fn squad_count(s: &CareerScreen, t: &Translator) -> (String, String, Option<String>) {
     let count = s.career.world.club(s.club).squad.len();
@@ -450,7 +460,9 @@ fn listed_squad(world: &brasfoot_model::world::World, club: brasfoot_model::ids:
 
 /// `components.m`: the selected player: his name, place and contract, value and salary, his
 /// numbers and what can be done with him.
-fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, p: PlayerId) {
+fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, p: PlayerId, tight: bool) {
+    // on a short window the gaps and the rows of numbers close up a little, so the card fits
+    let gap = if tight { 7.0 } else { 10.0 };
     let (name, country, position, side, age, contract_until, injured_until, is_injured, market_value, salary, assists, goals, games, career, average, career_average) = {
         let world = &s.career.world;
         let x = world.player(p);
@@ -518,7 +530,7 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
             ui.label(egui::RichText::new(line).font(theme::regular(12.0)).color(theme::TEXT));
         }
     }
-    ui.add_space(10.0);
+    ui.add_space(gap);
     // the value and the salary, side by side
     let half = (width - 8.0) / 2.0;
     let (row, _) = ui.allocate_exact_size(egui::vec2(width, 42.0), egui::Sense::hover());
@@ -532,7 +544,7 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
         let value = if fits { full } else { format::compact_money(t, amount) };
         ui.painter().text(r.left_bottom() + egui::vec2(10.0, -8.0), egui::Align2::LEFT_BOTTOM, value, theme::bold(13.0), egui::Color32::WHITE);
     }
-    ui.add_space(10.0);
+    ui.add_space(gap);
     // the stats grid: the titles on the left, then season, career and current competition
     let column = width * 0.72 / 3.0;
     let centers = [width * 0.28 + column * 0.5, width * 0.28 + column * 1.5, width * 0.28 + column * 2.5];
@@ -549,14 +561,14 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
         ("player-card-assists", assists.to_string(), career[5].to_string()),
         ("player-card-average", average.clone(), career_average.clone()),
     ] {
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 20.0), egui::Sense::hover());
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, if tight { 18.0 } else { 20.0 }), egui::Sense::hover());
         let p = ui.painter();
         p.text(egui::pos2(rect.left(), rect.center().y), egui::Align2::LEFT_CENTER, t.text(key, None).trim_end_matches(':'), theme::regular(12.0), theme::MUTED);
         for (i, v) in [&a, &b, &a].into_iter().enumerate() {
             p.text(egui::pos2(rect.left() + centers[i], rect.center().y), egui::Align2::CENTER_CENTER, v, theme::bold(12.0), theme::TEXT);
         }
     }
-    ui.add_space(12.0);
+    ui.add_space(gap + 2.0);
     // what can be done with him, two buttons a row
     let half = (width - 8.0) / 2.0;
     let mut buttons: Vec<(String, bool, String, u8)> = Vec::new();
@@ -587,7 +599,11 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
         buttons.push((t.text("teams-tab-career", None), true, String::new(), 1));
     }
     let mut clicked = None;
-    for pair in buttons.chunks(2) {
+    for (row, pair) in buttons.chunks(2).enumerate() {
+        // the room only between the rows: nothing after the last
+        if row > 0 {
+            ui.add_space(8.0);
+        }
         ui.horizontal(|ui| {
             ui.spacing_mut().item_spacing.x = 8.0;
             for (text, enabled, tip, action) in pair {
@@ -598,7 +614,6 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
                 }
             }
         });
-        ui.add_space(8.0);
     }
     match clicked {
         Some(0) => {
