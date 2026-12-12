@@ -95,13 +95,18 @@ pub fn feedback(ui: &mut egui::Ui, text: &str, problem: bool) {
 /// The buttons of the form at the dialog's bottom right: the secondary then the main one.
 /// Returns (secondary clicked, main clicked).
 pub fn footer(ui: &mut egui::Ui, secondary: &str, main: &str) -> (bool, bool) {
+    footer_enabled(ui, secondary, main, true)
+}
+
+/// [`footer`] with the main button turned off when `enabled` is false.
+pub fn footer_enabled(ui: &mut egui::Ui, secondary: &str, main: &str, enabled: bool) -> (bool, bool) {
     let mut clicked = (false, false);
     let rest = ui.available_height() - 36.0;
     if rest > 0.0 {
         ui.add_space(rest);
     }
     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-        clicked.1 = controls::button(ui, main, controls::Kind::Primary, true).clicked();
+        clicked.1 = controls::button(ui, main, controls::Kind::Primary, enabled).clicked();
         ui.add_space(4.0);
         clicked.0 = controls::button(ui, secondary, controls::Kind::Secondary, true).clicked();
     });

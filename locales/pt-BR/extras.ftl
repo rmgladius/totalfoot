@@ -1,13 +1,20 @@
 # Não estão no original: renovar o elenco inteiro, bicho pela vitória e energia nas partidas.
 
 renew-all-title = Renovar contratos do elenco
-renew-all-intro = Cada jogador assina pelo salário que aceitaria na tela de contrato dele, dentro do teto salarial. O tempo novo é somado ao fim do contrato atual.
+renew-all-intro = Desmarque quem você não quer renovar. Cada jogador assina pelo salário que aceitaria na tela de contrato dele, dentro do teto salarial. O tempo novo é somado ao fim do contrato atual.
 renew-all-header-player = Jogador
 renew-all-header-until = Contrato até
 renew-all-header-salary = Salário
 renew-all-payroll = Folha mensal: { $before } → { $after }
-renew-all-button = Renovar { $count } contratos
-renew-all-done = { $count } contratos renovados.
+renew-all-button = { $count ->
+    [0] Renovar contratos
+    [1] Renovar 1 contrato
+   *[other] Renovar { $count } contratos
+}
+renew-all-done = { $count ->
+    [1] 1 contrato renovado.
+   *[other] { $count } contratos renovados.
+}
 
 lineup-incentive = Bicho pela vitória
 lineup-incentive-none = Nenhum

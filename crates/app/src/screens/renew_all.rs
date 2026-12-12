@@ -2,6 +2,8 @@
 //! each player signs at the salary he would accept on his own contract screen (the least he
 //! takes, up to the limit), the time added to the end of his contract.
 
+use std::collections::HashSet;
+
 use brasfoot_i18n::{Translator, args};
 use brasfoot_model::ids::{ClubId, PlayerId};
 use brasfoot_simulation::human::contract::{self, DURATIONS};
@@ -26,11 +28,13 @@ pub struct RenewAllState {
     pub club: ClubId,
     /// An index of [`DURATIONS`]; a year at first.
     duration: usize,
+    /// The players the human unticked: every other one is renewed.
+    skipped: HashSet<PlayerId>,
 }
 
 impl RenewAllState {
     pub fn new(club: ClubId) -> Self {
-        RenewAllState { club, duration: 1 }
+        RenewAllState { club, duration: 1, skipped: HashSet::new() }
     }
 }
 
@@ -42,6 +46,10 @@ struct Row {
     salary: i32,
     new_salary: i32,
 }
+
+/// The column of the tick boxes, before the player's.
+const TICK: f32 = 34.0;
+const ROW: f32 = 28.0;
 
 pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
     let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
@@ -74,61 +82,110 @@ pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Conte
         });
         ui.add_space(10.0);
         let width = ui.available_width();
+        let share = |f: f32| TICK + (width - TICK) * f;
         let columns = [
-            (t.text("renew-all-header-player", None), 0.34),
-            (t.text("renew-all-header-until", None), 0.33),
-            (t.text("renew-all-header-salary", None), 0.33),
+            (t.text("renew-all-header-player", None), 0.0),
+            (t.text("renew-all-header-until", None), 0.34),
+            (t.text("renew-all-header-salary", None), 0.67),
         ];
+        let count = |skipped: &HashSet<PlayerId>| rows.iter().filter(|r| !skipped.contains(&r.player)).count();
         let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
         ui.painter().rect_filled(header, 6.0, theme::HEADER);
-        let mut x = header.left();
-        for (text, share) in &columns {
-            ui.painter().text(egui::pos2(x + 8.0, header.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(12.0), crate::screens::modkit::GOLD);
-            x += width * share;
+        let tick = egui::Rect::from_center_size(egui::pos2(header.left() + TICK / 2.0, header.center().y), egui::vec2(18.0, 18.0));
+        let every = ui.interact(tick.expand(4.0), ui.make_persistent_id("renew-all-every"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let all = !rows.is_empty() && count(&state.skipped) == rows.len();
+        every.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, all, ""));
+        if every.clicked() {
+            state.skipped = if all { rows.iter().map(|r| r.player).collect() } else { HashSet::new() };
+        }
+        let ticked = count(&state.skipped);
+        let shown = if ticked == 0 { Tick::Off } else if ticked == rows.len() { Tick::On } else { Tick::Some };
+        tick_box(ui.painter(), tick, shown, every.hovered());
+        for (text, at) in &columns {
+            ui.painter().text(egui::pos2(header.left() + share(*at) + 8.0, header.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(12.0), crate::screens::modkit::GOLD);
         }
         ui.add_space(2.0);
         egui::ScrollArea::vertical().id_salt("renew-all-list").max_height(ui.available_height() - 90.0).auto_shrink([false, false]).show(ui, |ui| {
             for r in &rows {
                 let x = world.player(r.player);
-                ui.horizontal(|ui| {
-                    ui.set_height(28.0);
-                    let start = ui.cursor().left();
-                    ui.allocate_ui(egui::vec2(width * 0.34, 24.0), |ui| {
-                        ui.horizontal(|ui| {
-                            widgets::paint_position_badge(ui.painter(), t, ui.cursor().left_center() + egui::vec2(12.0, 0.0), x.position);
-                            ui.add_space(28.0);
-                            ui.label(egui::RichText::new(&x.name).font(theme::bold(13.0)));
-                        });
-                    });
-                    ui.add_space(start + width * 0.34 - ui.cursor().left());
-                    let dates = format!("{}  →  {}", format::date(t, clock, r.until), format::date(t, clock, r.new_until));
-                    ui.label(egui::RichText::new(dates).font(theme::regular(13.0)));
-                    ui.add_space(start + width * 0.67 - ui.cursor().left());
-                    let color = if r.new_salary > r.salary { theme::WARN } else { theme::GOOD };
-                    ui.label(egui::RichText::new(format::money(t, r.salary as i64)).font(theme::regular(13.0)).color(theme::MUTED));
-                    ui.label(egui::RichText::new("→").font(theme::regular(13.0)).color(theme::MUTED));
-                    ui.label(egui::RichText::new(format::money(t, r.new_salary as i64)).font(theme::bold(13.0)).color(color));
-                });
+                let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
+                let row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
+                if row.clicked() && !state.skipped.remove(&r.player) {
+                    state.skipped.insert(r.player);
+                }
+                let on = !state.skipped.contains(&r.player);
+                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &x.name));
+                let painter = ui.painter_at(rect);
+                if row.hovered() {
+                    painter.rect_filled(rect, 6.0, theme::HOVER);
+                }
+                let tick = egui::Rect::from_center_size(egui::pos2(rect.left() + TICK / 2.0, rect.center().y), egui::vec2(18.0, 18.0));
+                tick_box(&painter, tick, if on { Tick::On } else { Tick::Off }, row.hovered());
+                let y = rect.center().y;
+                let left = rect.left() + share(0.0) + 8.0;
+                widgets::paint_position_badge(&painter, t, egui::pos2(left + 10.0, y), x.position);
+                let name = egui::Rect::from_min_max(egui::pos2(left + 28.0, rect.top()), egui::pos2(rect.left() + share(0.34), rect.bottom()));
+                painter.with_clip_rect(name).text(name.left_center(), egui::Align2::LEFT_CENTER, &x.name, theme::bold(13.0), if on { theme::TEXT } else { theme::MUTED });
+                let (main, new) = if on {
+                    (theme::TEXT, if r.new_salary > r.salary { theme::WARN } else { theme::GOOD })
+                } else {
+                    (theme::MUTED, theme::MUTED)
+                };
+                let dates = format!("{}  →  {}", format::date(t, clock, r.until), format::date(t, clock, r.new_until));
+                painter.text(egui::pos2(rect.left() + share(0.34) + 8.0, y), egui::Align2::LEFT_CENTER, dates, theme::regular(13.0), main);
+                let mut at = rect.left() + share(0.67) + 8.0;
+                for (text, font, color) in [
+                    (format::money(t, r.salary as i64), theme::regular(13.0), theme::MUTED),
+                    ("→".to_string(), theme::regular(13.0), theme::MUTED),
+                    (format::money(t, r.new_salary as i64), theme::bold(13.0), new),
+                ] {
+                    at = painter.text(egui::pos2(at, y), egui::Align2::LEFT_CENTER, text, font, color).right() + 6.0;
+                }
             }
         });
         ui.add_space(8.0);
+        let ticked = count(&state.skipped);
         let before: i64 = rows.iter().map(|r| r.salary as i64).sum();
-        let after: i64 = rows.iter().map(|r| r.new_salary as i64).sum();
+        let after: i64 = rows.iter().map(|r| if state.skipped.contains(&r.player) { r.salary } else { r.new_salary } as i64).sum();
         let a = args([("before", format::money(t, before)), ("after", format::money(t, after))]);
         ui.label(egui::RichText::new(t.text("renew-all-payroll", Some(&a))).font(theme::bold(13.0)));
-        let main = t.text("renew-all-button", Some(&args([("count", rows.len())])));
-        let (cancel, confirm) = form::footer(ui, &t.text("contract-renewal-button-cancel", None), &main);
+        let main = t.text("renew-all-button", Some(&args([("count", ticked)])));
+        let (cancel, confirm) = form::footer_enabled(ui, &t.text("contract-renewal-button-cancel", None), &main, ticked > 0);
         if cancel {
             *open = false;
         }
-        if confirm && !rows.is_empty() {
+        if confirm && ticked > 0 {
             renew = true;
             *open = false;
         }
     });
     if renew {
-        let players = contract::renewable(&s.career.world, state.club);
+        let players: Vec<PlayerId> = contract::renewable(&s.career.world, state.club).into_iter().filter(|p| !state.skipped.contains(p)).collect();
         let signed = contract::renew_all(&mut s.career.world, &players, state.duration);
         s.status = Some((t.text("renew-all-done", Some(&args([("count", signed.len())]))), theme::GOOD));
+    }
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Tick {
+    On,
+    Off,
+    /// Some of the list ticked, the box of the header.
+    Some,
+}
+
+/// A tick box drawn here: the game's blue filled when ticked, an outline when not.
+fn tick_box(painter: &egui::Painter, rect: egui::Rect, tick: Tick, hovered: bool) {
+    if tick == Tick::Off {
+        painter.rect_stroke(rect.shrink(0.5), 4.0, Stroke::new(1.5, if hovered { theme::MUTED } else { theme::GRID }), egui::StrokeKind::Inside);
+        return;
+    }
+    painter.rect_filled(rect, 4.0, if hovered { theme::ACCENT_HOVER } else { theme::ACCENT });
+    let c = rect.center();
+    let mark = Stroke::new(2.0, egui::Color32::WHITE);
+    if tick == Tick::On {
+        painter.line(vec![c + egui::vec2(-4.5, 0.0), c + egui::vec2(-1.5, 3.0), c + egui::vec2(4.5, -3.5)], mark);
+    } else {
+        painter.line_segment([c + egui::vec2(-4.0, 0.0), c + egui::vec2(4.0, 0.0)], mark);
     }
 }
