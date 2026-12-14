@@ -57,15 +57,19 @@ pub fn window(s: &mut CareerScreen, state: &mut NationalCoverState, ctx: &egui::
         let mut listed: Vec<(PlayerId, i32)> = world.club(team).squad.iter().map(|&p| (p, brasfoot_engine::tactics::best_value(world, p))).collect();
         listed.sort_by(|a, b| world.player(a.0).position.cmp(&world.player(b.0).position).then(b.1.cmp(&a.1)));
         let tip = t.text("national-call-drop", None);
-        national_call::header(ui, t);
-        ui.add_space(2.0);
-        egui::ScrollArea::vertical().id_salt("national-cover-squad").max_height(ui.available_height() - 50.0).auto_shrink([false, false]).show(ui, |ui| {
-            for (i, &(p, strength)) in listed.iter().enumerate() {
-                let notes: RowNotes = national_call::notes_for(t, s, team, p);
-                if national_call::row(ui, t, files, world, p, strength, i, glyphs::DROP_PLAYER, theme::TEXT_RED, true, &tip, &notes) {
-                    leaving = Some(p);
+        // the squad in a block of its own; the button keeps its room below
+        let room = ui.available_height() - 50.0;
+        crate::screens::modkit::framed(ui, None, |ui| {
+            national_call::header_over(ui, t, crate::screens::modkit::lane(ui, listed.len(), 30.0, room - 40.0));
+            ui.add_space(2.0);
+            egui::ScrollArea::vertical().id_salt("national-cover-squad").max_height(room - 40.0).auto_shrink([false, false]).show(ui, |ui| {
+                for (i, &(p, strength)) in listed.iter().enumerate() {
+                    let notes: RowNotes = national_call::notes_for(t, s, team, p);
+                    if national_call::row(ui, t, files, world, p, strength, i, glyphs::DROP_PLAYER, theme::TEXT_RED, true, &tip, &notes) {
+                        leaving = Some(p);
+                    }
                 }
-            }
+            });
         });
         ui.add_space(8.0);
         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {

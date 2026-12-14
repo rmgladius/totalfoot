@@ -12,7 +12,7 @@ use eframe::egui::{self, Stroke, pos2, vec2};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
-use crate::screens::{controls, new_game, widgets};
+use crate::screens::{controls, modkit, new_game, widgets};
 use crate::{glyphs, motion, theme};
 
 const ROW: f32 = 30.0;
@@ -60,11 +60,16 @@ fn columns(width: f32) -> [f32; 5] {
 }
 
 pub fn header(ui: &mut egui::Ui, t: &Translator) {
+    header_over(ui, t, 0.0);
+}
+
+/// [`header`] over rows `lane` narrower (the scroll bar's).
+pub fn header_over(ui: &mut egui::Ui, t: &Translator, lane: f32) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(vec2(width, 24.0), egui::Sense::hover());
     let painter = ui.painter();
     painter.rect_filled(rect, 6.0, theme::HEADER);
-    let c = columns(width);
+    let c = columns(width - lane);
     let y = rect.center().y;
     let font = theme::bold(11.0);
     painter.text(pos2(rect.left() + 8.0, y), egui::Align2::LEFT_CENTER, t.text("national-call-header-player", None), font.clone(), theme::MUTED);
@@ -205,21 +210,24 @@ pub fn window(s: &mut CareerScreen, state: &mut NationalCallState, ctx: &egui::C
                 } else {
                     ui.add_space(46.0);
                 }
-                header(ui, t);
-                ui.add_space(2.0);
-                let tip = if let Some(text) = &locked {
-                    text.clone()
-                } else if short {
-                    t.text("national-call-short", Some(&args([("min", SQUAD_MIN)])))
-                } else {
-                    t.text("national-call-drop", None)
-                };
-                egui::ScrollArea::vertical().id_salt("national-call-squad").auto_shrink([false, false]).show(ui, |ui| {
-                    for (i, &(p, strength)) in listed.iter().enumerate() {
-                        if row(ui, t, files, world, p, strength, i, glyphs::DROP_PLAYER, theme::TEXT_RED, !short && locked.is_none(), &tip, &notes[i]) {
-                            drop = Some(p);
+                // the squad in a block of its own
+                modkit::framed(ui, None, |ui| {
+                    header_over(ui, t, modkit::lane(ui, listed.len(), ROW, ui.available_height() - 26.0));
+                    ui.add_space(2.0);
+                    let tip = if let Some(text) = &locked {
+                        text.clone()
+                    } else if short {
+                        t.text("national-call-short", Some(&args([("min", SQUAD_MIN)])))
+                    } else {
+                        t.text("national-call-drop", None)
+                    };
+                    egui::ScrollArea::vertical().id_salt("national-call-squad").auto_shrink([false, false]).show(ui, |ui| {
+                        for (i, &(p, strength)) in listed.iter().enumerate() {
+                            if row(ui, t, files, world, p, strength, i, glyphs::DROP_PLAYER, theme::TEXT_RED, !short && locked.is_none(), &tip, &notes[i]) {
+                                drop = Some(p);
+                            }
                         }
-                    }
+                    });
                 });
             });
             ui.add_space(14.0);
@@ -245,39 +253,42 @@ pub fn window(s: &mut CareerScreen, state: &mut NationalCallState, ctx: &egui::C
                     state.filter = i;
                 }
                 ui.add_space(8.0);
-                header(ui, t);
-                ui.add_space(2.0);
-                let search = folded(state.search.trim());
-                let shown: Vec<(PlayerId, i32)> = pool
-                    .iter()
-                    .copied()
-                    .filter(|&(p, _)| state.filter == 0 || world.player(p).position == state.filter as i32 - 1)
-                    .filter(|&(p, _)| search.is_empty() || folded(&world.player(p).name).contains(&search))
-                    .collect();
-                if shown.is_empty() {
-                    ui.add_space(20.0);
-                    ui.label(egui::RichText::new(t.text("national-call-empty", None)).font(theme::regular(13.0)).color(theme::MUTED));
-                    return;
-                }
-                let tip = if let Some(text) = &locked {
-                    text.clone()
-                } else if full {
-                    t.text("national-call-full", Some(&args([("max", SQUAD_MAX)])))
-                } else if let Some(injured) = covering {
-                    t.text("national-call-call-cover", Some(&args([("name", world.player(injured).name.clone())])))
-                } else {
-                    t.text("national-call-call", None)
-                };
-                let today = world.today_millis();
-                egui::ScrollArea::vertical().id_salt("national-call-pool").auto_shrink([false, false]).show_rows(ui, ROW, shown.len(), |ui, range| {
-                    for i in range {
-                        let (p, strength) = shown[i];
-                        let x = world.player(p);
-                        let notes = RowNotes { injured: x.is_injured(today).then(|| t.text("national-call-injured", Some(&args([("date", crate::format::date_medium(t, &s.career.runtime.clock, x.injured_until))])))), cover: None };
-                        if row(ui, t, files, world, p, strength, i, glyphs::CALL_UP, theme::GOOD, !full && locked.is_none(), &tip, &notes) {
-                            call = Some(p);
-                        }
+                // the pool in a block of its own
+                modkit::framed(ui, None, |ui| {
+                    let search = folded(state.search.trim());
+                    let shown: Vec<(PlayerId, i32)> = pool
+                        .iter()
+                        .copied()
+                        .filter(|&(p, _)| state.filter == 0 || world.player(p).position == state.filter as i32 - 1)
+                        .filter(|&(p, _)| search.is_empty() || folded(&world.player(p).name).contains(&search))
+                        .collect();
+                    header_over(ui, t, modkit::lane(ui, shown.len(), ROW, ui.available_height() - 26.0));
+                    ui.add_space(2.0);
+                    if shown.is_empty() {
+                        ui.add_space(20.0);
+                        ui.label(egui::RichText::new(t.text("national-call-empty", None)).font(theme::regular(13.0)).color(theme::MUTED));
+                        return;
                     }
+                    let tip = if let Some(text) = &locked {
+                        text.clone()
+                    } else if full {
+                        t.text("national-call-full", Some(&args([("max", SQUAD_MAX)])))
+                    } else if let Some(injured) = covering {
+                        t.text("national-call-call-cover", Some(&args([("name", world.player(injured).name.clone())])))
+                    } else {
+                        t.text("national-call-call", None)
+                    };
+                    let today = world.today_millis();
+                    egui::ScrollArea::vertical().id_salt("national-call-pool").auto_shrink([false, false]).show_rows(ui, ROW, shown.len(), |ui, range| {
+                        for i in range {
+                            let (p, strength) = shown[i];
+                            let x = world.player(p);
+                            let notes = RowNotes { injured: x.is_injured(today).then(|| t.text("national-call-injured", Some(&args([("date", crate::format::date_medium(t, &s.career.runtime.clock, x.injured_until))])))), cover: None };
+                            if row(ui, t, files, world, p, strength, i, glyphs::CALL_UP, theme::GOOD, !full && locked.is_none(), &tip, &notes) {
+                                call = Some(p);
+                            }
+                        }
+                    });
                 });
             });
         });

@@ -38,7 +38,6 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
                 (t.text("calendar-column-opponent", None), 230.0),
                 (t.text("calendar-column-score", None), 60.0),
             ];
-            let widths = modkit::spread(&columns, ui.available_width());
             let kickoffs = crate::kickoff::Kickoffs::new(world);
             let clock = &s.career.runtime.clock;
             // each match's line and what it sorts by
@@ -87,37 +86,42 @@ pub fn window(s: &mut CareerScreen, ctx: &egui::Context, t: &Translator, files: 
                     ]
                 })
                 .collect();
-            let order = modkit::sort_header(ui, "calendar", &columns, &widths, &keys);
-            ui.add_space(2.0);
-            ui.spacing_mut().item_spacing.y = 0.0;
-            let width: f32 = widths.iter().sum();
-            egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 26.0, order.len(), |ui, range| {
-                for k in range {
-                    let l = &lines[order[k]];
-                    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-                    let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
-                    let base = if k % 2 == 0 { theme::PANEL } else { theme::ROW_ALT };
-                    ui.painter().rect_filled(rect, 4.0, motion::mix(base, theme::HOVER, hover));
-                    let y = rect.center().y;
-                    let mut x = rect.left() + 6.0;
-                    let font = theme::regular(12.5);
-                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, &l.when, font.clone(), theme::TEXT);
-                    x += widths[0];
-                    let name = widgets::fit_text(ui.painter(), &l.competition, font.clone(), widths[1] - 10.0);
-                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, name, font.clone(), theme::TEXT);
-                    x += widths[1];
-                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text(if l.home { "calendar-home" } else { "calendar-away" }, None), font.clone(), theme::MUTED);
-                    x += widths[2];
-                    if let Some(r) = l.opponent {
-                        widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
-                        let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.5), widths[3] - 34.0);
-                        ui.painter().text(egui::pos2(x + 26.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.5), theme::TEXT);
+            // the table in a block of its own
+            modkit::framed(ui, None, |ui| {
+                let lane = modkit::lane(ui, lines.len(), 26.0, ui.available_height() - 28.0);
+                let widths = modkit::spread(&columns, ui.available_width() - lane);
+                let order = modkit::sort_header(ui, "calendar", &columns, &widths, &keys);
+                ui.add_space(2.0);
+                ui.spacing_mut().item_spacing.y = 0.0;
+                let width: f32 = widths.iter().sum();
+                egui::ScrollArea::vertical().auto_shrink([false, false]).show_rows(ui, 26.0, order.len(), |ui, range| {
+                    for k in range {
+                        let l = &lines[order[k]];
+                        let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
+                        let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
+                        let base = if k % 2 == 0 { theme::PANEL } else { theme::ROW_ALT };
+                        ui.painter().rect_filled(rect, 4.0, motion::mix(base, theme::HOVER, hover));
+                        let y = rect.center().y;
+                        let mut x = rect.left() + 6.0;
+                        let font = theme::regular(12.5);
+                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, &l.when, font.clone(), theme::TEXT);
+                        x += widths[0];
+                        let name = widgets::fit_text(ui.painter(), &l.competition, font.clone(), widths[1] - 10.0);
+                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, name, font.clone(), theme::TEXT);
+                        x += widths[1];
+                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text(if l.home { "calendar-home" } else { "calendar-away" }, None), font.clone(), theme::MUTED);
+                        x += widths[2];
+                        if let Some(r) = l.opponent {
+                            widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
+                            let name = widgets::fit_text(ui.painter(), &widgets::club_name(t, world, r), theme::bold(12.5), widths[3] - 34.0);
+                            ui.painter().text(egui::pos2(x + 26.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.5), theme::TEXT);
+                        }
+                        x += widths[3];
+                        if let Some((text, color)) = &l.score {
+                            ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, text, theme::bold(12.5), *color);
+                        }
                     }
-                    x += widths[3];
-                    if let Some((text, color)) = &l.score {
-                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, text, theme::bold(12.5), *color);
-                    }
-                }
+                });
             });
             let _ = crest;
         });

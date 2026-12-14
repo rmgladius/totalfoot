@@ -195,69 +195,75 @@ pub fn window(s: &mut CareerScreen, club: ClubId, ctx: &egui::Context, t: &Trans
             crate::screens::modkit::empty_note(ui, &t.text("club-history-empty", None));
             return;
         }
-        let width = ui.available_width();
-        let fixed = [60.0, 0.0, 200.0, 40.0, 40.0, 40.0, 40.0, 44.0, 44.0];
-        let flexible = width - fixed.iter().sum::<f32>();
-        let widths: Vec<f32> = fixed.iter().map(|w| if *w == 0.0 { flexible } else { *w }).collect();
-        let headers = [
-            "club-history-column-year",
-            "club-history-column-competition",
-            "club-history-column-placement",
-            "club-history-column-played",
-            "club-history-column-won",
-            "club-history-column-drawn",
-            "club-history-column-lost",
-            "club-history-column-goals-for",
-            "club-history-column-goals-against",
-        ];
-        let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-        ui.painter().rect_filled(header, 6.0, theme::HEADER);
-        let mut x = header.left();
-        for (i, (key, w)) in headers.iter().zip(&widths).enumerate() {
-            let cell = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(*w, header.height()));
-            x += w;
-            let (pos, align) = if i == 1 || i == 2 { (egui::pos2(cell.left() + 8.0, cell.center().y), egui::Align2::LEFT_CENTER) } else { (cell.center(), egui::Align2::CENTER_CENTER) };
-            ui.painter().text(pos, align, t.text(key, None), theme::bold(12.0), crate::screens::modkit::GOLD);
-        }
-        ui.add_space(2.0);
-        let base_year = world.game.start_year - 1;
-        let rounds = cup_rounds(world, club);
-        egui::ScrollArea::vertical().id_salt("club-history-rows").auto_shrink([false, false]).show(ui, |ui| {
-            ui.spacing_mut().item_spacing.y = 2.0;
-            let mut totals = [0i32; 5];
-            // hw: newest first, a total row after the last record of each year
-            for i in (0..records.len()).rev() {
-                let r = &records[i];
-                let (text, marks) = placement(t, world, r, rounds);
-                let draws = r.games - r.wins - r.losses;
-                for (slot, v) in totals.iter_mut().zip([r.games, r.wins, r.losses, r.goals_for, r.goals_against]) {
-                    *slot += v;
-                }
-                let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 28.0), egui::Sense::hover());
-                ui.painter().rect_filled(rect, 4.0, theme::CARD);
-                let cells = [
-                    (r.season + base_year).to_string(),
-                    competition(t, world, club, r),
-                    text,
-                    r.games.to_string(),
-                    r.wins.to_string(),
-                    draws.to_string(),
-                    r.losses.to_string(),
-                    r.goals_for.to_string(),
-                    r.goals_against.to_string(),
-                ];
-                row(ui, rect, &widths, &cells, Some((marks, r.league_move)), false);
-                let year_ends = i == 0 || records[i - 1].season != r.season;
-                if year_ends {
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-                    let label = t.text("club-history-total-year", Some(&args([("year", (r.season + base_year).to_string())])));
-                    let [games, wins, losses, gf, ga] = totals;
-                    let cells = [String::new(), String::new(), label, games.to_string(), wins.to_string(), (games - wins - losses).to_string(), losses.to_string(), gf.to_string(), ga.to_string()];
-                    row(ui, rect, &widths, &cells, None, true);
-                    totals = [0; 5];
-                    ui.add_space(6.0);
-                }
+        // the records in a block of their own
+        crate::screens::modkit::framed(ui, None, |ui| {
+            // the rows (a line per record, one more per year) leave the scroll bar its lane
+            let years = records.windows(2).filter(|w| w[0].season != w[1].season).count() + 1;
+            let full = ui.available_width();
+            let width = full - crate::screens::modkit::lane(ui, records.len() + years, 31.0, ui.available_height() - 28.0);
+            let fixed = [60.0, 0.0, 200.0, 40.0, 40.0, 40.0, 40.0, 44.0, 44.0];
+            let flexible = width - fixed.iter().sum::<f32>();
+            let widths: Vec<f32> = fixed.iter().map(|w| if *w == 0.0 { flexible } else { *w }).collect();
+            let headers = [
+                "club-history-column-year",
+                "club-history-column-competition",
+                "club-history-column-placement",
+                "club-history-column-played",
+                "club-history-column-won",
+                "club-history-column-drawn",
+                "club-history-column-lost",
+                "club-history-column-goals-for",
+                "club-history-column-goals-against",
+            ];
+            let (header, _) = ui.allocate_exact_size(egui::vec2(full, 26.0), egui::Sense::hover());
+            ui.painter().rect_filled(header, 6.0, theme::HEADER);
+            let mut x = header.left();
+            for (i, (key, w)) in headers.iter().zip(&widths).enumerate() {
+                let cell = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(*w, header.height()));
+                x += w;
+                let (pos, align) = if i == 1 || i == 2 { (egui::pos2(cell.left() + 8.0, cell.center().y), egui::Align2::LEFT_CENTER) } else { (cell.center(), egui::Align2::CENTER_CENTER) };
+                ui.painter().text(pos, align, t.text(key, None), theme::bold(12.0), crate::screens::modkit::GOLD);
             }
+            ui.add_space(2.0);
+            let base_year = world.game.start_year - 1;
+            let rounds = cup_rounds(world, club);
+            egui::ScrollArea::vertical().id_salt("club-history-rows").auto_shrink([false, false]).show(ui, |ui| {
+                ui.spacing_mut().item_spacing.y = 2.0;
+                let mut totals = [0i32; 5];
+                // hw: newest first, a total row after the last record of each year
+                for i in (0..records.len()).rev() {
+                    let r = &records[i];
+                    let (text, marks) = placement(t, world, r, rounds);
+                    let draws = r.games - r.wins - r.losses;
+                    for (slot, v) in totals.iter_mut().zip([r.games, r.wins, r.losses, r.goals_for, r.goals_against]) {
+                        *slot += v;
+                    }
+                    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 28.0), egui::Sense::hover());
+                    ui.painter().rect_filled(rect, 4.0, theme::CARD);
+                    let cells = [
+                        (r.season + base_year).to_string(),
+                        competition(t, world, club, r),
+                        text,
+                        r.games.to_string(),
+                        r.wins.to_string(),
+                        draws.to_string(),
+                        r.losses.to_string(),
+                        r.goals_for.to_string(),
+                        r.goals_against.to_string(),
+                    ];
+                    row(ui, rect, &widths, &cells, Some((marks, r.league_move)), false);
+                    let year_ends = i == 0 || records[i - 1].season != r.season;
+                    if year_ends {
+                        let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
+                        let label = t.text("club-history-total-year", Some(&args([("year", (r.season + base_year).to_string())])));
+                        let [games, wins, losses, gf, ga] = totals;
+                        let cells = [String::new(), String::new(), label, games.to_string(), wins.to_string(), (games - wins - losses).to_string(), losses.to_string(), gf.to_string(), ga.to_string()];
+                        row(ui, rect, &widths, &cells, None, true);
+                        totals = [0; 5];
+                        ui.add_space(6.0);
+                    }
+                }
+            });
         });
     });
 }

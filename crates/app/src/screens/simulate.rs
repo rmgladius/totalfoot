@@ -72,54 +72,58 @@ pub fn window(s: &mut CareerScreen, state: &mut SimulateState, ctx: &egui::Conte
             ui.label(egui::RichText::new(t.text("simulate-empty", None)).font(theme::regular(13.0)).color(theme::MUTED));
             return;
         }
-        let width = ui.available_width();
-        let columns = [110.0, 210.0, 60.0];
-        let (header, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
-        ui.painter().rect_filled(header, 4.0, theme::HEADER);
-        let mut x = header.left() + 8.0;
-        for (key, w) in [("simulate-column-date", columns[0]), ("simulate-column-competition", columns[1]), ("simulate-column-venue", columns[2]), ("simulate-column-opponent", 0.0)] {
-            ui.painter().text(egui::pos2(x, header.center().y), egui::Align2::LEFT_CENTER, t.text(key, None), theme::bold(12.0), theme::TEXT);
-            x += w;
-        }
-        egui::ScrollArea::vertical().max_height(ui.available_height() - 4.0).show(ui, |ui| {
-            for (i, row) in rows.iter().enumerate() {
-                let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::click());
-                let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
-                let base = if i % 2 == 0 { theme::PANEL } else { theme::ROW_ALT };
-                ui.painter().rect_filled(rect, 0.0, motion::mix(base, theme::HOVER, hover));
-                if response.hovered() {
-                    ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                }
-                let y = rect.center().y;
-                let mut x = rect.left() + 8.0;
-                ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, format::date(t, &s.career.runtime.clock, row.date), theme::regular(12.0), theme::TEXT);
-                x += columns[0];
-                match (row.game_match, club) {
-                    (Some(m), Some(club)) => {
-                        let g = world.game_match(m);
-                        let home = g.home == Some(club);
-                        if let Some(c) = g.competition {
-                            let name = widgets::fit_text(ui.painter(), &widgets::competition_name(t, world, c), theme::regular(12.0), columns[1] - 8.0);
-                            ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, name, theme::regular(12.0), theme::TEXT);
-                        }
-                        x += columns[1];
-                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text(if home { "calendar-home" } else { "calendar-away" }, None), theme::regular(12.0), theme::MUTED);
-                        x += columns[2];
-                        if let Some(r) = if home { g.away } else { g.home } {
-                            widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
-                            let name = widgets::fit_text(ui.painter(), &world.club(r).name, theme::bold(12.0), rect.right() - x - 32.0);
-                            ui.painter().text(egui::pos2(x + 24.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), theme::TEXT);
-                        }
-                    }
-                    _ => {
-                        ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text("simulate-no-match", None), theme::regular(12.0), theme::MUTED);
-                    }
-                }
-                if response.clicked() {
-                    chosen = Some(row.day);
-                    *open = false;
-                }
+        // the list in a block of its own
+        crate::screens::modkit::framed(ui, None, |ui| {
+            // the rows leave the scroll bar its lane
+            let width = ui.available_width() - crate::screens::modkit::lane(ui, rows.len(), 26.0, ui.available_height() - 28.0);
+            let columns = [110.0, 210.0, 60.0];
+            let (header, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
+            ui.painter().rect_filled(header, 4.0, theme::HEADER);
+            let mut x = header.left() + 8.0;
+            for (key, w) in [("simulate-column-date", columns[0]), ("simulate-column-competition", columns[1]), ("simulate-column-venue", columns[2]), ("simulate-column-opponent", 0.0)] {
+                ui.painter().text(egui::pos2(x, header.center().y), egui::Align2::LEFT_CENTER, t.text(key, None), theme::bold(12.0), theme::TEXT);
+                x += w;
             }
+            egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(ui.available_height()).show(ui, |ui| {
+                for (i, row) in rows.iter().enumerate() {
+                    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::click());
+                    let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
+                    let base = if i % 2 == 0 { theme::PANEL } else { theme::ROW_ALT };
+                    ui.painter().rect_filled(rect, 0.0, motion::mix(base, theme::HOVER, hover));
+                    if response.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+                    }
+                    let y = rect.center().y;
+                    let mut x = rect.left() + 8.0;
+                    ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, format::date(t, &s.career.runtime.clock, row.date), theme::regular(12.0), theme::TEXT);
+                    x += columns[0];
+                    match (row.game_match, club) {
+                        (Some(m), Some(club)) => {
+                            let g = world.game_match(m);
+                            let home = g.home == Some(club);
+                            if let Some(c) = g.competition {
+                                let name = widgets::fit_text(ui.painter(), &widgets::competition_name(t, world, c), theme::regular(12.0), columns[1] - 8.0);
+                                ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, name, theme::regular(12.0), theme::TEXT);
+                            }
+                            x += columns[1];
+                            ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text(if home { "calendar-home" } else { "calendar-away" }, None), theme::regular(12.0), theme::MUTED);
+                            x += columns[2];
+                            if let Some(r) = if home { g.away } else { g.home } {
+                                widgets::paint_club_badge(ui, files, world, r, egui::Rect::from_min_size(egui::pos2(x, rect.top() + 3.0), egui::vec2(20.0, 20.0)));
+                                let name = widgets::fit_text(ui.painter(), &world.club(r).name, theme::bold(12.0), rect.right() - x - 32.0);
+                                ui.painter().text(egui::pos2(x + 24.0, y), egui::Align2::LEFT_CENTER, name, theme::bold(12.0), theme::TEXT);
+                            }
+                        }
+                        _ => {
+                            ui.painter().text(egui::pos2(x, y), egui::Align2::LEFT_CENTER, t.text("simulate-no-match", None), theme::regular(12.0), theme::MUTED);
+                        }
+                    }
+                    if response.clicked() {
+                        chosen = Some(row.day);
+                        *open = false;
+                    }
+                }
+            });
         });
     });
     if let Some(day) = chosen {

@@ -6,7 +6,7 @@ use brasfoot_model::ids::{ClubId, PlayerId};
 use brasfoot_model::world::World;
 use brasfoot_simulation::Sim;
 use brasfoot_simulation::human::purchase::{BORROWED_MAX, LENT_MAX};
-use eframe::egui::{self, Stroke};
+use eframe::egui;
 
 use crate::game_files::GameFiles;
 use crate::glyphs;
@@ -37,7 +37,7 @@ fn rows(world: &World, club: ClubId) -> (Vec<Row>, Vec<Row>) {
 }
 
 pub fn window(s: &mut CareerScreen, club: ClubId, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
-    let frame = egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(12).inner_margin(16);
+    let frame = crate::screens::modkit::window_frame();
     let mut info = None;
     let mut cancel = None;
     motion::dialog(ctx, "loans", open, egui::vec2(780.0, 620.0), frame, |ui, open| {
@@ -51,66 +51,69 @@ pub fn window(s: &mut CareerScreen, club: ClubId, ctx: &egui::Context, t: &Trans
             ("loans-panel-title-borrowed", "loans-panel-slots", &borrowed, BORROWED_MAX, "loans-panel-header-owner"),
             ("loans-panel-title-lent", "loans-panel-limit", &lent, LENT_MAX, "loans-panel-header-playing-at"),
         ] {
-            ui.horizontal(|ui| {
-                ui.label(egui::RichText::new(t.text(title, None)).font(theme::bold(15.0)));
-                ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    ui.label(egui::RichText::new(t.text(count_key, Some(&args([("used", list.len()), ("max", max)])))).font(theme::bold(12.0)).color(theme::STAR));
-                });
-            });
-            ui.add_space(6.0);
-            let width = ui.available_width();
-            let columns = [(t.text("loans-panel-header-player", None), 0.36), (t.text(owner_header, None), 0.32), (t.text("loans-panel-header-end-date", None), 0.20)];
-            let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
-            ui.painter().rect_filled(header, 6.0, theme::HEADER);
-            let mut x = header.left();
-            for (text, share) in &columns {
-                ui.painter().text(egui::pos2(x + 8.0, header.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(12.0), crate::screens::modkit::GOLD);
-                x += width * share;
-            }
-            ui.add_space(2.0);
-            if list.is_empty() {
-                ui.add_space(8.0);
-                ui.label(egui::RichText::new(t.text("loans-panel-none", None)).color(theme::MUTED));
-            }
-            for r in list.iter() {
-                let x = world.player(r.player);
+            // each list in a block, its title and count inside
+            crate::screens::modkit::framed(ui, None, |ui| {
                 ui.horizontal(|ui| {
-                    ui.set_height(36.0);
-                    let start = ui.cursor().left();
-                    ui.allocate_ui(egui::vec2(width * 0.36, 30.0), |ui| {
-                        ui.horizontal(|ui| {
-                            widgets::paint_position_badge(ui.painter(), t, ui.cursor().left_center() + egui::vec2(12.0, 0.0), x.position);
-                            ui.add_space(28.0);
-                            ui.label(egui::RichText::new(&x.name).font(theme::bold(13.0)));
-                        });
+                    ui.label(egui::RichText::new(t.text(title, None).to_uppercase()).font(theme::bold(12.5)).color(crate::screens::modkit::GOLD));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(egui::RichText::new(t.text(count_key, Some(&args([("used", list.len()), ("max", max)])))).font(theme::bold(12.0)).color(theme::STAR));
                     });
-                    ui.add_space(start + width * 0.36 - ui.cursor().left());
-                    ui.allocate_ui(egui::vec2(width * 0.32, 30.0), |ui| {
-                        ui.horizontal(|ui| {
-                            if let Some(c) = r.club {
-                                widgets::crest(ui, files, world, c, 20.0);
-                                ui.label(egui::RichText::new(&world.club(c).name).font(theme::regular(13.0)));
+                });
+                ui.add_space(6.0);
+                let width = ui.available_width();
+                let columns = [(t.text("loans-panel-header-player", None), 0.36), (t.text(owner_header, None), 0.32), (t.text("loans-panel-header-end-date", None), 0.20)];
+                let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
+                ui.painter().rect_filled(header, 6.0, theme::HEADER);
+                let mut x = header.left();
+                for (text, share) in &columns {
+                    ui.painter().text(egui::pos2(x + 8.0, header.center().y), egui::Align2::LEFT_CENTER, text, theme::bold(12.0), crate::screens::modkit::GOLD);
+                    x += width * share;
+                }
+                ui.add_space(2.0);
+                if list.is_empty() {
+                    ui.add_space(8.0);
+                    ui.label(egui::RichText::new(t.text("loans-panel-none", None)).color(theme::MUTED));
+                }
+                for r in list.iter() {
+                    let x = world.player(r.player);
+                    ui.horizontal(|ui| {
+                        ui.set_height(36.0);
+                        let start = ui.cursor().left();
+                        ui.allocate_ui(egui::vec2(width * 0.36, 30.0), |ui| {
+                            ui.horizontal(|ui| {
+                                widgets::paint_position_badge(ui.painter(), t, ui.cursor().left_center() + egui::vec2(12.0, 0.0), x.position);
+                                ui.add_space(28.0);
+                                ui.label(egui::RichText::new(&x.name).font(theme::bold(13.0)));
+                            });
+                        });
+                        ui.add_space(start + width * 0.36 - ui.cursor().left());
+                        ui.allocate_ui(egui::vec2(width * 0.32, 30.0), |ui| {
+                            ui.horizontal(|ui| {
+                                if let Some(c) = r.club {
+                                    widgets::crest(ui, files, world, c, 20.0);
+                                    ui.label(egui::RichText::new(&world.club(c).name).font(theme::regular(13.0)));
+                                }
+                            });
+                        });
+                        ui.add_space(start + width * 0.68 - ui.cursor().left());
+                        ui.label(egui::RichText::new(format::date(t, clock, r.until)).font(theme::regular(13.0)));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            // the cancel button (r_eli)
+                            if widgets::icon_button(ui, glyphs::ELIMINATED, 16.0, theme::TEXT_RED, true)
+                                .on_hover_text(t.text("loans-panel-cancel", None))
+                                .clicked()
+                            {
+                                cancel = Some(r.player);
+                            }
+                            // the info button: the player's card
+                            if widgets::icon_button(ui, glyphs::CAREER, 16.0, theme::ACCENT, true).on_hover_text(t.text("teams-tab-career", None)).clicked() {
+                                info = Some(r.player);
                             }
                         });
                     });
-                    ui.add_space(start + width * 0.68 - ui.cursor().left());
-                    ui.label(egui::RichText::new(format::date(t, clock, r.until)).font(theme::regular(13.0)));
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        // the cancel button (r_eli)
-                        if widgets::icon_button(ui, glyphs::ELIMINATED, 16.0, theme::TEXT_RED, true)
-                            .on_hover_text(t.text("loans-panel-cancel", None))
-                            .clicked()
-                        {
-                            cancel = Some(r.player);
-                        }
-                        // the info button: the player's card
-                        if widgets::icon_button(ui, glyphs::CAREER, 16.0, theme::ACCENT, true).on_hover_text(t.text("teams-tab-career", None)).clicked() {
-                            info = Some(r.player);
-                        }
-                    });
-                });
-            }
-            ui.add_space(18.0);
+                }
+            });
+            ui.add_space(12.0);
         }
     });
     if let Some(p) = cancel {

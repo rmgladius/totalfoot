@@ -927,7 +927,6 @@ fn idols_table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, idols: &[&I
         list.sort_by(|a, b| b.games.cmp(&a.games));
     }
     let title = if goals { "awards-ceremony-idols-scorers" } else { "awards-ceremony-idols-games" };
-    ui.label(egui::RichText::new(t.text(title, None)).font(theme::bold(12.0)).color(GOLD));
     let (first, second) = if goals { ("awards-ceremony-column-goals", "awards-ceremony-column-games") } else { ("awards-ceremony-column-games", "awards-ceremony-column-goals") };
     let specs = [("awards-ceremony-column-rank", 30.0), ("awards-ceremony-column-player", 220.0), (first, 55.0), (second, 55.0)];
     let rows: Vec<Vec<Cell>> = list
@@ -939,7 +938,10 @@ fn idols_table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, idols: &[&I
             vec![Cell::from(i + 1), Cell::flagged(&x.name, x.country), a.into(), b.into()]
         })
         .collect();
-    ui.allocate_ui(vec2(ui.available_width(), 186.0), |ui| table(ui, files, title, &columns(t, &specs), &rows, false));
+    // the table in a block, its title inside
+    crate::screens::modkit::framed(ui, Some(&t.text(title, None)), |ui| {
+        ui.allocate_ui(vec2(ui.available_width(), 186.0), |ui| table(ui, files, title, &columns(t, &specs), &rows, false));
+    });
 }
 
 fn empty(ui: &mut egui::Ui, text: &str) {
@@ -1436,7 +1438,7 @@ fn sm_groups(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World
     ui.label(egui::RichText::new(t.text("super-mundial-groups-note", None)).font(theme::regular(12.0)).color(theme::MUTED));
     ui.add_space(6.0);
 
-    egui::ScrollArea::vertical().id_salt("sm-groups-scroll").show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("sm-groups-scroll").show(ui, |ui| {
         for pair in 0..4 {
             ui.columns(2, |cols| {
                 for side in 0..2 {

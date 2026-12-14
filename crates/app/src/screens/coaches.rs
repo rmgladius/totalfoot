@@ -123,7 +123,7 @@ pub fn page(s: &mut CareerScreen, state: &mut Option<CoachesState>, ui: &mut egu
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(470.0);
-            ranking(world, state, &list, ui, t);
+            modkit::framed(ui, None, |ui| ranking(world, state, &list, ui, t));
         });
         ui.add_space(14.0);
         ui.vertical(|ui| {
@@ -167,8 +167,13 @@ fn ranking(world: &World, state: &mut CoachesState, list: &[CoachId], ui: &mut e
             (t.text("coach-ranking-column-titles", None), 50.0, false),
         ]
     };
-    let total: f32 = columns.iter().map(|c| c.1).sum();
-    header(ui, &columns, total);
+    // the columns fill the block, the scroll bar's lane aside
+    let lane = modkit::lane(ui, list.len(), 24.0, ui.available_height() - 28.0);
+    let room = ui.available_width() - lane;
+    let scale = room / columns.iter().map(|c| c.1).sum::<f32>();
+    let columns: Vec<(String, f32, bool)> = columns.into_iter().map(|(title, w, left)| (title, w * scale, left)).collect();
+    let total = room;
+    header(ui, &columns, ui.available_width());
     let ctx = ui.ctx().clone();
     let target = if state.scroll_to_selected { state.selected.and_then(|c| list.iter().position(|&x| x == c)) } else { None };
     let mut scroll = egui::ScrollArea::vertical().id_salt("coach-ranking-rows").auto_shrink([false, false]);
@@ -453,41 +458,23 @@ pub fn changes_page(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, fil
         return;
     }
 
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(t.text("coach-changes-column-date", None)).font(theme::bold(12.0)).color(theme::MUTED));
-        ui.add_space(30.0);
-        ui.label(egui::RichText::new(t.text("coach-changes-column-club", None)).font(theme::bold(12.0)).color(theme::MUTED));
-        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-            ui.add_space(10.0);
-            ui.label(egui::RichText::new(t.text("coach-changes-column-in", None)).font(theme::bold(12.0)).color(theme::MUTED));
-            ui.add_space(60.0);
-            ui.label(egui::RichText::new(t.text("coach-changes-column-out", None)).font(theme::bold(12.0)).color(theme::MUTED));
-        });
-    });
-    ui.separator();
-
-    egui::ScrollArea::vertical().show(ui, |ui| {
-        for (i, c) in changes.iter().rev().enumerate() {
-            let club_name = s.career.world.club_by_game_id(c.club_id).map(|k| s.career.world.club(k).name.clone()).unwrap_or_default();
-            let coach_out = c.coach_out.map(|id| s.career.world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
-            let coach_in = c.coach_in.map(|id| s.career.world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
-            let date_str = crate::format::date(t, &s.career.runtime.clock, c.date);
-
-            let bg = if i % 2 == 1 { theme::ROW_ALT } else { egui::Color32::TRANSPARENT };
-            egui::Frame::new().fill(bg).inner_margin(egui::Margin::symmetric(4, 4)).show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new(date_str).font(theme::regular(12.0)).color(theme::MUTED));
-                    ui.add_space(20.0);
-                    ui.label(egui::RichText::new(club_name).font(theme::bold(13.0)).color(egui::Color32::WHITE));
-
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.add_space(10.0);
-                        ui.label(egui::RichText::new(coach_in).font(theme::regular(12.5)).color(theme::GOOD));
-                        ui.add_space(40.0);
-                        ui.label(egui::RichText::new(coach_out).font(theme::regular(12.5)).color(theme::WARN));
-                    });
-                });
-            });
-        }
-    });
+    // the standard table, in its block: the latest change first
+    let world = &s.career.world;
+    let rows: Vec<Vec<modkit::Cell>> = changes
+        .iter()
+        .rev()
+        .map(|c| {
+            let club_name = world.club_by_game_id(c.club_id).map(|k| world.club(k).name.clone()).unwrap_or_default();
+            let coach_out = c.coach_out.map(|id| world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
+            let coach_in = c.coach_in.map(|id| world.coach(id).name.clone()).unwrap_or_else(|| "-".to_string());
+            vec![
+                modkit::Cell::from(crate::format::date(t, &s.career.runtime.clock, c.date)),
+                modkit::Cell::strong(club_name),
+                modkit::Cell::colored(coach_out, theme::WARN),
+                modkit::Cell::colored(coach_in, theme::GOOD),
+            ]
+        })
+        .collect();
+    let columns = modkit::columns(t, &[("coach-changes-column-date", 110.0), ("coach-changes-column-club", 220.0), ("coach-changes-column-out", 180.0), ("coach-changes-column-in", 180.0)]);
+    modkit::table(ui, files, "coach-changes", &columns, &rows, false);
 }

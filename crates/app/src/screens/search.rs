@@ -189,8 +189,8 @@ pub fn window(s: &mut CareerScreen, state: &mut Option<SearchState>, ctx: &egui:
         let area = modkit::rest(ui, 0.0);
         let sides = modkit::split_columns(area, &[318.0, 0.0], 14.0);
         modkit::block_filled(ui, sides[0], None, theme::PANEL, |ui| filters(s, state, ui, t, files));
-        let mut right = ui.new_child(egui::UiBuilder::new().max_rect(sides[1]).layout(egui::Layout::top_down(egui::Align::Min)));
-        results(s, state, &mut right, t, files, open);
+        // the results in a block of the same height, beside the filters
+        modkit::block_filled(ui, sides[1], None, theme::PANEL, |ui| results(s, state, ui, t, files, open));
     });
 }
 
@@ -374,7 +374,7 @@ fn results(s: &mut CareerScreen, state: &mut SearchState, ui: &mut egui::Ui, t: 
         (None, t.text("player-search-column-loan", None), 22.0),
     ]);
     // the name takes what is left; on a narrow window the club gives up room first
-    let room = ui.available_width() - 12.0;
+    let room = ui.available_width() - 2.0 - modkit::lane(ui, count, 24.0, ui.available_height() - 30.0);
     let fixed: f32 = columns.iter().map(|c| c.2).sum();
     let club_width = (150.0 - (fixed + 110.0 - room).max(0.0)).max(70.0);
     let name_width = (room - (fixed - 150.0 + club_width)).max(110.0);

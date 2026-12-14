@@ -176,34 +176,35 @@ pub fn page(s: &mut CareerScreen, state: &mut HeadToHeadState, ui: &mut egui::Ui
         });
     });
     ui.add_space(12.0);
-    ui.label(egui::RichText::new(t.text("head-to-head-season-games", None)).font(theme::bold(14.0)));
-    ui.add_space(6.0);
-    let matches = season_matches(world, a, b);
-    if matches.is_empty() {
-        ui.label(egui::RichText::new(t.text("head-to-head-none-this-season", None)).color(theme::MUTED));
-    }
-    // b.an: date, home, score or "x", away, competition
-    for (i, m) in matches.into_iter().enumerate() {
-        let g = world.game_match(m);
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
-        if i % 2 == 1 {
-            ui.painter().rect_filled(rect, 4.0, theme::ROW_ALT);
+    // this season's games in a block, its title inside
+    crate::screens::modkit::framed(ui, Some(&t.text("head-to-head-season-games", None)), |ui| {
+        let matches = season_matches(world, a, b);
+        if matches.is_empty() {
+            ui.label(egui::RichText::new(t.text("head-to-head-none-this-season", None)).color(theme::MUTED));
         }
-        let p = ui.painter();
-        let date = world.game.days.iter().find(|d| d.matches.contains(&m)).map(|d| format::date(t, clock, d.date)).unwrap_or_default();
-        p.text(egui::pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, date, theme::regular(12.0), theme::MUTED);
-        let score = rect.center() + egui::vec2(-40.0, 0.0);
-        p.text(score, egui::Align2::CENTER_CENTER, widgets::score(world, m), theme::bold(13.0), theme::TEXT);
-        if let Some(h) = g.home {
-            let room = score.x - 36.0 - rect.left() - 110.0;
-            p.text(score - egui::vec2(36.0, 0.0), egui::Align2::RIGHT_CENTER, widgets::fit_text(p, &world.club(h).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
+        // b.an: date, home, score or "x", away, competition
+        for (i, m) in matches.into_iter().enumerate() {
+            let g = world.game_match(m);
+            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 30.0), egui::Sense::hover());
+            if i % 2 == 1 {
+                ui.painter().rect_filled(rect, 4.0, theme::ROW_ALT);
+            }
+            let p = ui.painter();
+            let date = world.game.days.iter().find(|d| d.matches.contains(&m)).map(|d| format::date(t, clock, d.date)).unwrap_or_default();
+            p.text(egui::pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, date, theme::regular(12.0), theme::MUTED);
+            let score = rect.center() + egui::vec2(-40.0, 0.0);
+            p.text(score, egui::Align2::CENTER_CENTER, widgets::score(world, m), theme::bold(13.0), theme::TEXT);
+            if let Some(h) = g.home {
+                let room = score.x - 36.0 - rect.left() - 110.0;
+                p.text(score - egui::vec2(36.0, 0.0), egui::Align2::RIGHT_CENTER, widgets::fit_text(p, &world.club(h).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
+            }
+            if let Some(v) = g.away {
+                let room = 200.0;
+                p.text(score + egui::vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, widgets::fit_text(p, &world.club(v).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
+            }
+            if let Some(c) = g.competition {
+                p.text(egui::pos2(rect.right() - 8.0, rect.center().y), egui::Align2::RIGHT_CENTER, widgets::competition_name(t, world, c), theme::regular(12.0), theme::MUTED);
+            }
         }
-        if let Some(v) = g.away {
-            let room = 200.0;
-            p.text(score + egui::vec2(36.0, 0.0), egui::Align2::LEFT_CENTER, widgets::fit_text(p, &world.club(v).name, theme::regular(13.0), room), theme::regular(13.0), theme::TEXT);
-        }
-        if let Some(c) = g.competition {
-            p.text(egui::pos2(rect.right() - 8.0, rect.center().y), egui::Align2::RIGHT_CENTER, widgets::competition_name(t, world, c), theme::regular(12.0), theme::MUTED);
-        }
-    }
+    });
 }

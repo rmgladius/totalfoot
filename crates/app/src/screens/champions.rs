@@ -46,7 +46,7 @@ pub fn page(s: &mut CareerScreen, state: &mut ChampionsState, ui: &mut egui::Ui,
     }
     ui.add_space(10.0);
     if let Some(c) = state.competition {
-        table(ui, t, files, world, c);
+        modkit::framed(ui, None, |ui| table(ui, t, files, world, c));
     }
 }
 
@@ -60,7 +60,8 @@ fn table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, c:
             last = e.season;
         }
     }
-    let width = ui.available_width();
+    // the rows leave the scroll bar its lane
+    let width = ui.available_width() - modkit::lane(ui, editions.len(), 28.0, ui.available_height() - 28.0);
     let columns: Vec<(String, f32)> = [("champions-column-year", 0.08), ("champions-column-champion", 0.22), ("champions-column-runner-up", 0.22), ("champions-column-top-scorer", 0.28), ("champions-column-coach", 0.20)].iter().map(|(k, w)| (t.text(k, None), *w)).collect();
     let widths: Vec<f32> = columns.iter().map(|c| width * c.1).collect();
     let base_year = world.game.start_year - 1;

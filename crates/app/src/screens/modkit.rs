@@ -63,9 +63,19 @@ pub fn is_number(text: &str) -> bool {
 /// `tabela(model, destacarPrimeiro, larguras...)`: the original's widths spread over the space,
 /// rows of 24 in alternating shades, the first row in gold when it is the winner.
 pub fn table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String, f32)], rows: &[Vec<Cell>], highlight_first: bool) {
+    // not in the mod: a table out of a block has a border of its own
+    if !in_block() {
+        table_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            inside_block(|| table(ui, files, id, columns, rows, highlight_first));
+        });
+        return;
+    }
     let width = ui.available_width();
+    // the rows leave the scroll bar its lane when they scroll
+    let lane = if rows.len() as f32 * 24.0 > ui.available_height() - 28.0 { ui.spacing().scroll.allocated_width() } else { 0.0 };
     let total: f32 = columns.iter().map(|c| c.1).sum();
-    let widths: Vec<f32> = columns.iter().map(|c| c.1 * width / total).collect();
+    let widths: Vec<f32> = columns.iter().map(|c| c.1 * (width - lane) / total).collect();
     let (header, _) = ui.allocate_exact_size(vec2(width, 26.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
     // not in the mod: a click on a title sorts the rows by its column, another turns it round
@@ -98,7 +108,7 @@ pub fn table(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String,
         for k in range {
             let i = order[k];
             let row = &rows[i];
-            let (rect, response) = ui.allocate_exact_size(vec2(width, 24.0), egui::Sense::hover());
+            let (rect, response) = ui.allocate_exact_size(vec2(width - lane, 24.0), egui::Sense::hover());
             let base = if k % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
             ui.painter().rect_filled(rect, 4.0, if response.hovered() { theme::HOVER } else { base });
             let winner = highlight_first && i == 0;
@@ -144,7 +154,53 @@ pub fn block_filled(ui: &mut egui::Ui, rect: egui::Rect, title: Option<&str>, fi
     if let Some(text) = title {
         block_title(&mut child, text);
     }
-    add(&mut child);
+    inside_block(|| add(&mut child));
+}
+
+thread_local! {
+    static BLOCK_DEPTH: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Runs `add` as the contents of a bordered block: a table in it draws no border of its own.
+pub fn inside_block<R>(add: impl FnOnce() -> R) -> R {
+    BLOCK_DEPTH.with(|d| d.set(d.get() + 1));
+    let out = add();
+    BLOCK_DEPTH.with(|d| d.set(d.get() - 1));
+    out
+}
+
+fn in_block() -> bool {
+    BLOCK_DEPTH.with(|d| d.get() > 0)
+}
+
+/// Not in the mod: the border of a table laid straight in a window, as a block's: the panel's
+/// fill (the rows' own), the border, the corners rounded.
+pub fn table_frame() -> egui::Frame {
+    egui::Frame::new().fill(theme::PANEL).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(8).inner_margin(6)
+}
+
+/// A table a screen draws itself, with its title (gold capitals, as a block's), in
+/// [`table_frame`] unless it is already in a block.
+pub fn framed<R>(ui: &mut egui::Ui, title: Option<&str>, add: impl FnOnce(&mut egui::Ui) -> R) -> R {
+    if in_block() {
+        if let Some(text) = title {
+            block_title(ui, text);
+        }
+        return add(ui);
+    }
+    table_frame()
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            if let Some(text) = title {
+                ui.add_space(2.0);
+                ui.horizontal(|ui| {
+                    ui.add_space(4.0);
+                    block_title(ui, text);
+                });
+            }
+            inside_block(|| add(ui))
+        })
+        .inner
 }
 
 /// Not in the mod: a row of figures over the whole width, each in a card of the same size: its
@@ -224,7 +280,7 @@ pub fn boxed<R>(ui: &mut egui::Ui, title: Option<&str>, fill: bool, add: impl Fn
             if let Some(text) = title {
                 block_title(ui, text);
             }
-            add(ui)
+            inside_block(|| add(ui))
         })
         .inner
 }
@@ -428,7 +484,8 @@ pub fn sort_header(ui: &mut egui::Ui, id: &str, columns: &[(String, f32)], width
 /// [`sort_header`] with `lead` points at its left that sort nothing (a tick box's column);
 /// also returns the title row's rect.
 pub fn sort_header_after(ui: &mut egui::Ui, id: &str, lead: f32, columns: &[(String, f32)], widths: &[f32], keys: &[Vec<SortKey>]) -> (Vec<usize>, egui::Rect) {
-    let width: f32 = lead + widths.iter().sum::<f32>();
+    // the title row runs over the whole width, the scroll bar's lane too
+    let width: f32 = (lead + widths.iter().sum::<f32>()).max(ui.available_width());
     let (header, _) = ui.allocate_exact_size(vec2(width, 26.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
     let sort_id = egui::Id::unique((id, "table-sort"));
@@ -465,6 +522,12 @@ pub fn sort_header_after(ui: &mut egui::Ui, id: &str, lead: f32, columns: &[(Str
         });
     }
     (order, header)
+}
+
+/// The room the scroll bar takes at the right of `count` rows `row` high that scroll in
+/// `height`; none when they all fit.
+pub fn lane(ui: &egui::Ui, count: usize, row: f32, height: f32) -> f32 {
+    if count as f32 * row > height { ui.spacing().scroll.allocated_width() } else { 0.0 }
 }
 
 /// Widths spread over `width` in the proportions of the original's.
@@ -618,10 +681,21 @@ pub fn sorted_select_table(ui: &mut egui::Ui, files: &GameFiles, id: &str, colum
 }
 
 #[allow(clippy::too_many_arguments)]
-fn select_table_sorting(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String, f32)], rows: &[Vec<Cell>], mut sorting: Option<(&[Vec<SortKey>], &mut Option<(usize, bool)>)>, selected: &mut Option<usize>, height: f32) {
+fn select_table_sorting(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns: &[(String, f32)], rows: &[Vec<Cell>], sorting: Option<(&[Vec<SortKey>], &mut Option<(usize, bool)>)>, selected: &mut Option<usize>, height: f32) {
+    // not in the mod: a table out of a block has a border of its own, inside the height given
+    if !in_block() {
+        table_frame().show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            inside_block(|| select_table_sorting(ui, files, id, columns, rows, sorting, selected, height - 14.0));
+        });
+        return;
+    }
+    let mut sorting = sorting;
     let width = ui.available_width();
+    // the rows leave the scroll bar its lane when they scroll
+    let lane = if rows.len() as f32 * 22.0 > (height - 24.0).max(40.0) { ui.spacing().scroll.allocated_width() } else { 0.0 };
     let total: f32 = columns.iter().map(|c| c.1).sum();
-    let widths: Vec<f32> = columns.iter().map(|c| c.1 * width / total).collect();
+    let widths: Vec<f32> = columns.iter().map(|c| c.1 * (width - lane) / total).collect();
     let (header, _) = ui.allocate_exact_size(vec2(width, 24.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
     let mut x = header.left();
@@ -668,7 +742,7 @@ fn select_table_sorting(ui: &mut egui::Ui, files: &GameFiles, id: &str, columns:
             for k in range {
                 let i = order[k];
                 let row = &rows[i];
-                let (rect, response) = ui.allocate_exact_size(vec2(width, 22.0), egui::Sense::click());
+                let (rect, response) = ui.allocate_exact_size(vec2(width - lane, 22.0), egui::Sense::click());
                 let base = if k % 2 == 1 { theme::ROW_ALT } else { theme::PANEL };
                 let fill = if *selected == Some(i) {
                     theme::SELECTION

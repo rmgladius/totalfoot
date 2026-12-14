@@ -10,7 +10,7 @@ use eframe::egui::{self, Stroke};
 
 use crate::game_files::GameFiles;
 use crate::screens::career::CareerScreen;
-use crate::screens::widgets;
+use crate::screens::{modkit, widgets};
 use crate::{format, motion, theme};
 
 /// `b.aN`: "sn" under 2 (no rating), "10" at 10, else one decimal.
@@ -97,21 +97,17 @@ pub fn window(s: &CareerScreen, ctx: &egui::Context, t: &Translator, files: &Gam
         });
         ui.add_space(12.0);
         let height = ui.available_height();
+        // each table in a block, its title inside
         ui.columns(2, |cols| {
-            career(&mut cols[0], t, files, world, p, height);
-            season_matches(&mut cols[1], t, files, s, p, height);
+            modkit::framed(&mut cols[0], Some(&t.text("player-history-career-heading", None)), |ui| career(ui, t, files, world, p, height - 40.0));
+            modkit::framed(&mut cols[1], Some(&t.text("player-history-season-heading", None)), |ui| season_matches(ui, t, files, s, p, height - 40.0));
         });
     });
 }
 
-fn heading(ui: &mut egui::Ui, key: &str, t: &Translator) {
-    ui.label(egui::RichText::new(t.text(key, None)).font(theme::bold(14.0)));
-    ui.add_space(4.0);
-}
-
-fn header_row(ui: &mut egui::Ui, cells: &[(String, f32)]) {
-    let width = ui.available_width();
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::hover());
+/// The title row over the whole width, its columns over the rows' `width`.
+fn header_row(ui: &mut egui::Ui, cells: &[(String, f32)], width: f32) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 24.0), egui::Sense::hover());
     ui.painter().rect_filled(rect, 6.0, theme::HEADER);
     let mut x = rect.left();
     for (i, (text, w)) in cells.iter().enumerate() {
@@ -125,7 +121,6 @@ fn header_row(ui: &mut egui::Ui, cells: &[(String, f32)]) {
 /// `dk.Fl` (`b.k`, `b.ae`): year, club with its crest, J, G, CA, CV, Ct., A, NM; newest first
 /// and the career total last.
 fn career(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, p: PlayerId, height: f32) {
-    heading(ui, "player-history-career-heading", t);
     let shares = [0.10, 0.36, 0.07, 0.07, 0.07, 0.07, 0.07, 0.07, 0.12];
     let keys = [
         "player-history-column-year",
@@ -138,10 +133,11 @@ fn career(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, p
         "player-history-column-assists",
         "player-history-column-average-rating",
     ];
-    header_row(ui, &keys.iter().map(|k| t.text(k, None)).zip(shares).collect::<Vec<_>>());
     let x = world.player(p);
+    // the rows leave the scroll bar its lane
+    let width = ui.available_width() - modkit::lane(ui, x.season_stats.len() + 1, 28.0, height - 40.0);
+    header_row(ui, &keys.iter().map(|k| t.text(k, None)).zip(shares).collect::<Vec<_>>(), width);
     let base_year = world.game.start_year - 1;
-    let width = ui.available_width();
     let average = |sum: f64, rated: i32| if rated > 0 { format::rating_two(t, sum / rated as f64) } else { "--".to_owned() };
     let mut totals = (0, 0, 0, 0, 0, 0, 0.0, 0);
     egui::ScrollArea::vertical().id_salt(("player-career", p)).max_height(height - 40.0).auto_shrink([false, true]).show(ui, |ui| {
@@ -222,12 +218,11 @@ fn table_row(ui: &mut egui::Ui, rect: egui::Rect, cells: &[String], shares: &[f3
 /// rating (red under 5, green over 7).
 fn season_matches(ui: &mut egui::Ui, t: &Translator, _files: &GameFiles, s: &CareerScreen, p: PlayerId, height: f32) {
     let world = &s.career.world;
-    heading(ui, "player-history-season-heading", t);
     let shares = [0.20, 0.30, 0.12, 0.26, 0.12];
     let header = [String::new(), String::new(), String::new(), String::new(), t.text("player-history-column-rating", None)];
-    header_row(ui, &header.into_iter().zip(shares).collect::<Vec<_>>());
-    let width = ui.available_width();
     let x = world.player(p);
+    let width = ui.available_width() - modkit::lane(ui, x.ratings.len(), 28.0, height - 40.0);
+    header_row(ui, &header.into_iter().zip(shares).collect::<Vec<_>>(), width);
     egui::ScrollArea::vertical().id_salt(("player-matches", p)).max_height(height - 40.0).auto_shrink([false, true]).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         if x.ratings.is_empty() {

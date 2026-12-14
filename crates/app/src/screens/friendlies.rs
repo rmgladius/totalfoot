@@ -103,7 +103,7 @@ pub fn friendly_panel(career: &mut Career, state: &mut FriendlyState, ui: &mut e
                 let hint = if state.national { "friendly-search-national" } else { "teams-search-placeholder" };
                 ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(t.text(hint, None)).desired_width(ui.available_width()));
                 ui.add_space(6.0);
-                egui::Frame::new().fill(theme::OUTER).inner_margin(6).corner_radius(6).show(ui, |ui| {
+                egui::Frame::new().fill(theme::OUTER).stroke(egui::Stroke::new(1.0, theme::BORDER)).inner_margin(6).corner_radius(8).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     egui::ScrollArea::vertical().id_salt("friendly-tree").max_height((height - 110.0).max(160.0)).auto_shrink([false, false]).show(ui, |ui| {
                         let selected = state.rival.unwrap_or(state.club);
@@ -250,7 +250,7 @@ fn scheduled(career: &Career, club: ClubId, ui: &mut egui::Ui, t: &Translator, f
             ui.label(RichText::new(t.text("friendly-scheduled-none", None)).font(theme::regular(12.0)).color(theme::MUTED));
             return;
         }
-        egui::ScrollArea::vertical().id_salt("friendly-scheduled").max_height(ui.available_height().max(80.0)).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("friendly-scheduled").max_height(ui.available_height().max(80.0)).show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
             for (i, m) in matches.into_iter().enumerate() {
                 let g = world.game_match(m);
@@ -367,9 +367,9 @@ pub fn tournament_panel(career: &mut Career, state: &mut TournamentState, ui: &m
             ui.add_space(4.0);
             ui.add(egui::TextEdit::singleline(&mut state.search).hint_text(t.text("teams-search-placeholder", None)).desired_width(300.0));
             ui.add_space(4.0);
-            egui::Frame::new().fill(theme::OUTER).inner_margin(6).corner_radius(6).show(ui, |ui| {
+            egui::Frame::new().fill(theme::OUTER).stroke(egui::Stroke::new(1.0, theme::BORDER)).inner_margin(6).corner_radius(8).show(ui, |ui| {
                 ui.set_width(288.0);
-                egui::ScrollArea::vertical().id_salt("tournament-tree").max_height((height - 70.0).max(160.0)).show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("tournament-tree").max_height((height - 70.0).max(160.0)).show(ui, |ui| {
                     let selected = state.picked.unwrap_or(state.club);
                     if let Some(c) = teams::club_tree(ui, t, files, &career.world, &state.search, selected, true) {
                         state.picked = Some(c);
@@ -457,7 +457,7 @@ fn participants(career: &Career, state: &mut TournamentState, ui: &mut egui::Ui,
     });
     ui.add_space(4.0);
     let world = &career.world;
-    egui::ScrollArea::vertical().id_salt("tournament-participants").max_height(220.0).show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("tournament-participants").max_height(220.0).show(ui, |ui| {
         ui.spacing_mut().item_spacing.y = 2.0;
         for (i, &c) in state.participants.iter().enumerate() {
             let group = if i >= size {

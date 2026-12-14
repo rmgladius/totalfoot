@@ -1472,7 +1472,6 @@ fn networks_tab(ui: &mut egui::Ui, s: &mut CareerScreen, t: &Translator, files: 
         .map(|x| x.history.iter().rev().map(|n| vec![Cell::from(n.year), Cell::from(t.text(labels::satellite_event_key(&n.event), None)), Cell::from(n.parent.clone().unwrap_or_default()), Cell::from(n.satellite.clone().unwrap_or_default()), Cell::from(event_detail(t, &n.event))]).collect())
         .unwrap_or_default();
     let half = (ui.available_height() - 50.0) / 2.0;
-    modkit::strong(ui, &t.text("satellites-networks-title", None), 13.0, GOLD);
     let columns = modkit::columns(
         t,
         &[
@@ -1485,13 +1484,19 @@ fn networks_tab(ui: &mut egui::Ui, s: &mut CareerScreen, t: &Translator, files: 
             ("satellites-column-status", 100.0),
         ],
     );
-    let mut none = None;
-    modkit::select_table(ui, files, "satellites-networks", &columns, &rows, &mut none, half);
+    // each table in a block, its title inside
+    modkit::framed(ui, Some(&t.text("satellites-networks-title", None)), |ui| {
+        let mut none = None;
+        // as tall as its rows, up to half the room
+        let height = (24.0 + rows.len().max(1) as f32 * 22.0 + 2.0).min(half - 40.0);
+        modkit::select_table(ui, files, "satellites-networks", &columns, &rows, &mut none, height);
+    });
     ui.add_space(8.0);
-    modkit::strong(ui, &t.text("satellites-history-title", None), 13.0, GOLD);
     let columns = modkit::columns(t, &[("satellites-column-year", 55.0), ("satellites-column-operation", 135.0), ("satellites-column-parent-short", 185.0), ("satellites-column-satellite-short", 185.0), ("satellites-column-details", 450.0)]);
-    let mut none = None;
-    modkit::select_table(ui, files, "satellites-history", &columns, &history, &mut none, half);
+    modkit::framed(ui, Some(&t.text("satellites-history-title", None)), |ui| {
+        let mut none = None;
+        modkit::select_table(ui, files, "satellites-history", &columns, &history, &mut none, ui.available_height());
+    });
 }
 
 /// `registrarHistorico`'s detail line.

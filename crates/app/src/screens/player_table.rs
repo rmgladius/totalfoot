@@ -143,7 +143,8 @@ impl Table<'_> {
         let check = if self.selection.is_some() { CHECK_WIDTH } else { 0.0 };
         let fixed: f32 = self.columns.iter().map(|c| c.width).sum::<f32>() + check;
         let flex = self.columns.iter().filter(|c| c.width == 0.0).count().max(1) as f32;
-        let room = ui.available_width() - 2.0;
+        // the rows leave the scroll bar its lane, so the table ends where the bar starts
+        let room = ui.available_width() - 2.0 - ui.spacing().scroll.allocated_width();
         let mut flex_width = ((room - fixed) / flex).max(140.0);
         // not in the original: on a wide window the name stops at MAX_NAME and the other
         // columns share the rest, so the table fills its room without one giant column
@@ -151,6 +152,10 @@ impl Table<'_> {
         if flex_width > MAX_NAME && fixed > check {
             flex_width = MAX_NAME;
             scale = (room - check - MAX_NAME * flex) / (fixed - check);
+        } else if room - fixed < 140.0 * flex && fixed > check {
+            // a narrow window: the other columns give up to a tenth of their width before the
+            // table runs past its room
+            scale = ((room - check - 140.0 * flex) / (fixed - check)).clamp(0.9, 1.0);
         }
         let widths: Vec<f32> = self.columns.iter().map(|c| if c.width == 0.0 { flex_width } else { (c.width * scale).floor() }).collect();
         let total: f32 = widths.iter().sum::<f32>() + check;

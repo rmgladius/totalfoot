@@ -86,77 +86,82 @@ pub fn window(s: &mut CareerScreen, state: &mut RenewAllState, ctx: &egui::Conte
             });
         });
         ui.add_space(10.0);
-        let width = ui.available_width();
-        let columns = [
-            (t.text("renew-all-header-player", None), 0.29),
-            (t.text("squad-column-rating", None), 0.11),
-            (t.text("renew-all-header-until", None), 0.29),
-            (t.text("renew-all-header-salary", None), 0.31),
-        ];
-        let widths = modkit::spread(&columns, width - TICK);
-        // where each column starts, from the row's left
-        let starts: Vec<f32> = widths.iter().scan(TICK, |x, w| {
-            let start = *x;
-            *x += w;
-            Some(start)
-        }).collect();
-        let keys: Vec<Vec<SortKey>> = rows
-            .iter()
-            .map(|r| vec![SortKey::Text(world.player(r.player).name.clone()), SortKey::Number(r.overall as f64), SortKey::Number(r.until as f64), SortKey::Number(r.salary as f64)])
-            .collect();
-        let (order, header) = modkit::sort_header_after(ui, "renew-all", TICK, &columns, &widths, &keys);
         let count = |skipped: &HashSet<PlayerId>| rows.iter().filter(|r| !skipped.contains(&r.player)).count();
-        let tick = egui::Rect::from_center_size(egui::pos2(header.left() + TICK / 2.0, header.center().y), egui::vec2(18.0, 18.0));
-        let every = ui.interact(tick.expand(4.0), ui.make_persistent_id("renew-all-every"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        let all = !rows.is_empty() && count(&state.skipped) == rows.len();
-        every.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, all, ""));
-        if every.clicked() {
-            state.skipped = if all { rows.iter().map(|r| r.player).collect() } else { HashSet::new() };
-        }
-        let ticked = count(&state.skipped);
-        let shown = if ticked == 0 { Tick::Off } else if ticked == rows.len() { Tick::On } else { Tick::Some };
-        tick_box(ui.painter(), tick, shown, every.hovered());
-        ui.add_space(2.0);
-        egui::ScrollArea::vertical().id_salt("renew-all-list").max_height(ui.available_height() - 90.0).auto_shrink([false, false]).show(ui, |ui| {
-            for &i in &order {
-                let r = &rows[i];
-                let x = world.player(r.player);
-                let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
-                let row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
-                if row.clicked() && !state.skipped.remove(&r.player) {
-                    state.skipped.insert(r.player);
-                }
-                let on = !state.skipped.contains(&r.player);
-                row.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &x.name));
-                let painter = ui.painter_at(rect);
-                if row.hovered() {
-                    painter.rect_filled(rect, 6.0, theme::HOVER);
-                }
-                let tick = egui::Rect::from_center_size(egui::pos2(rect.left() + TICK / 2.0, rect.center().y), egui::vec2(18.0, 18.0));
-                tick_box(&painter, tick, if on { Tick::On } else { Tick::Off }, row.hovered());
-                let y = rect.center().y;
-                let left = rect.left() + starts[0] + 6.0;
-                widgets::paint_position_badge(&painter, t, egui::pos2(left + 10.0, y), x.position);
-                let name = egui::Rect::from_min_max(egui::pos2(left + 28.0, rect.top()), egui::pos2(rect.left() + starts[1] - 4.0, rect.bottom()));
-                painter.with_clip_rect(name).text(name.left_center(), egui::Align2::LEFT_CENTER, &x.name, theme::bold(13.0), if on { theme::TEXT } else { theme::MUTED });
-                let (main, new) = if on {
-                    (theme::TEXT, if r.new_salary > r.salary { theme::WARN } else { theme::GOOD })
-                } else {
-                    (theme::MUTED, theme::MUTED)
-                };
-                let overall = if on { theme::rating_color(r.overall) } else { theme::MUTED };
-                painter.text(egui::pos2(rect.left() + starts[1] + 6.0, y), egui::Align2::LEFT_CENTER, r.overall.to_string(), theme::bold(13.0), overall);
-                let dates = format!("{}  →  {}", format::date(t, clock, r.until), format::date(t, clock, r.new_until));
-                painter.text(egui::pos2(rect.left() + starts[2] + 6.0, y), egui::Align2::LEFT_CENTER, dates, theme::regular(13.0), main);
-                let mut at = rect.left() + starts[3] + 6.0;
-                for (text, font, color) in [
-                    (format::money(t, r.salary as i64), theme::regular(13.0), theme::MUTED),
-                    ("→".to_string(), theme::regular(13.0), theme::MUTED),
-                    (format::money(t, r.new_salary as i64), theme::bold(13.0), new),
-                ] {
-                    at = painter.text(egui::pos2(at, y), egui::Align2::LEFT_CENTER, text, font, color).right() + 6.0;
-                }
+        // the list in a block of its own
+        modkit::framed(ui, None, |ui| {
+            // the rows leave the scroll bar its lane; the footer keeps its room below the block
+            let list_height = ui.available_height() - 90.0 - 14.0;
+            let width = ui.available_width() - modkit::lane(ui, rows.len(), ROW, list_height - 28.0);
+            let columns = [
+                (t.text("renew-all-header-player", None), 0.29),
+                (t.text("squad-column-rating", None), 0.11),
+                (t.text("renew-all-header-until", None), 0.29),
+                (t.text("renew-all-header-salary", None), 0.31),
+            ];
+            let widths = modkit::spread(&columns, width - TICK);
+            // where each column starts, from the row's left
+            let starts: Vec<f32> = widths.iter().scan(TICK, |x, w| {
+                let start = *x;
+                *x += w;
+                Some(start)
+            }).collect();
+            let keys: Vec<Vec<SortKey>> = rows
+                .iter()
+                .map(|r| vec![SortKey::Text(world.player(r.player).name.clone()), SortKey::Number(r.overall as f64), SortKey::Number(r.until as f64), SortKey::Number(r.salary as f64)])
+                .collect();
+            let (order, header) = modkit::sort_header_after(ui, "renew-all", TICK, &columns, &widths, &keys);
+            let tick = egui::Rect::from_center_size(egui::pos2(header.left() + TICK / 2.0, header.center().y), egui::vec2(18.0, 18.0));
+            let every = ui.interact(tick.expand(4.0), ui.make_persistent_id("renew-all-every"), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            let all = !rows.is_empty() && count(&state.skipped) == rows.len();
+            every.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, all, ""));
+            if every.clicked() {
+                state.skipped = if all { rows.iter().map(|r| r.player).collect() } else { HashSet::new() };
             }
+            let ticked = count(&state.skipped);
+            let shown = if ticked == 0 { Tick::Off } else if ticked == rows.len() { Tick::On } else { Tick::Some };
+            tick_box(ui.painter(), tick, shown, every.hovered());
+            ui.add_space(2.0);
+            egui::ScrollArea::vertical().id_salt("renew-all-list").max_height(list_height - 28.0).auto_shrink([false, false]).show(ui, |ui| {
+                for &i in &order {
+                    let r = &rows[i];
+                    let x = world.player(r.player);
+                    let (rect, row) = ui.allocate_exact_size(egui::vec2(ui.available_width(), ROW), egui::Sense::click());
+                    let row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if row.clicked() && !state.skipped.remove(&r.player) {
+                        state.skipped.insert(r.player);
+                    }
+                    let on = !state.skipped.contains(&r.player);
+                    row.widget_info(|| egui::WidgetInfo::selected(egui::Role::CheckBox, true, on, &x.name));
+                    let painter = ui.painter_at(rect);
+                    if row.hovered() {
+                        painter.rect_filled(rect, 6.0, theme::HOVER);
+                    }
+                    let tick = egui::Rect::from_center_size(egui::pos2(rect.left() + TICK / 2.0, rect.center().y), egui::vec2(18.0, 18.0));
+                    tick_box(&painter, tick, if on { Tick::On } else { Tick::Off }, row.hovered());
+                    let y = rect.center().y;
+                    let left = rect.left() + starts[0] + 6.0;
+                    widgets::paint_position_badge(&painter, t, egui::pos2(left + 10.0, y), x.position);
+                    let name = egui::Rect::from_min_max(egui::pos2(left + 28.0, rect.top()), egui::pos2(rect.left() + starts[1] - 4.0, rect.bottom()));
+                    painter.with_clip_rect(name).text(name.left_center(), egui::Align2::LEFT_CENTER, &x.name, theme::bold(13.0), if on { theme::TEXT } else { theme::MUTED });
+                    let (main, new) = if on {
+                        (theme::TEXT, if r.new_salary > r.salary { theme::WARN } else { theme::GOOD })
+                    } else {
+                        (theme::MUTED, theme::MUTED)
+                    };
+                    let overall = if on { theme::rating_color(r.overall) } else { theme::MUTED };
+                    painter.text(egui::pos2(rect.left() + starts[1] + 6.0, y), egui::Align2::LEFT_CENTER, r.overall.to_string(), theme::bold(13.0), overall);
+                    let dates = format!("{}  →  {}", format::date(t, clock, r.until), format::date(t, clock, r.new_until));
+                    painter.text(egui::pos2(rect.left() + starts[2] + 6.0, y), egui::Align2::LEFT_CENTER, dates, theme::regular(13.0), main);
+                    let mut at = rect.left() + starts[3] + 6.0;
+                    for (text, font, color) in [
+                        (format::money(t, r.salary as i64), theme::regular(13.0), theme::MUTED),
+                        ("→".to_string(), theme::regular(13.0), theme::MUTED),
+                        (format::money(t, r.new_salary as i64), theme::bold(13.0), new),
+                    ] {
+                        at = painter.text(egui::pos2(at, y), egui::Align2::LEFT_CENTER, text, font, color).right() + 6.0;
+                    }
+                }
+            });
         });
         ui.add_space(8.0);
         let ticked = count(&state.skipped);

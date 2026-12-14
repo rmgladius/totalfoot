@@ -145,11 +145,12 @@ pub fn page(s: &mut CareerScreen, state: &mut LeadersState, ui: &mut egui::Ui, t
     ui.add_space(10.0);
     let list = rows(world, state);
     let count_key = if state.board == Board::Scorers { "top-scorers-column-goals" } else { "assists-column-assists" };
-    table(ui, t, files, world, &list, count_key);
+    modkit::framed(ui, None, |ui| table(ui, t, files, world, &list, count_key));
 }
 
 fn table(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, list: &[Row], count_key: &str) {
-    let width = ui.available_width();
+    // the rows leave the scroll bar its lane
+    let width = ui.available_width() - modkit::lane(ui, list.len(), 26.0, ui.available_height() - 28.0);
     let columns = [(String::new(), 44.0), (t.text("top-scorers-column-player", None), 0.0), (t.text("top-scorers-column-team", None), 0.0), (t.text(count_key, None), 70.0), (t.text("top-scorers-column-games", None), 70.0)];
     let flexible = (width - 44.0 - 140.0) / 2.0;
     let widths: Vec<f32> = columns.iter().map(|c| if c.1 == 0.0 { flexible } else { c.1 }).collect();

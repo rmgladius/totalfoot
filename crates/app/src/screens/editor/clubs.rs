@@ -227,6 +227,7 @@ impl EditorScreen {
             let mut clicked_club = None;
             egui::Frame::new()
                 .fill(theme::OUTER)
+                .stroke(egui::Stroke::new(1.0, theme::BORDER))
                 .corner_radius(8)
                 .inner_margin(6)
                 .show(ui, |ui| {
@@ -822,6 +823,7 @@ impl EditorScreen {
         if players.is_empty() {
             egui::Frame::new()
                 .fill(theme::OUTER)
+                .stroke(egui::Stroke::new(1.0, theme::BORDER))
                 .corner_radius(8)
                 .inner_margin(16)
                 .show(ui, |ui| {
@@ -1642,6 +1644,7 @@ impl EditorScreen {
 
                 egui::Frame::new()
                     .fill(theme::OUTER)
+                    .stroke(egui::Stroke::new(1.0, theme::BORDER))
                     .corner_radius(6)
                     .inner_margin(6)
                     .show(ui, |ui| {
@@ -1649,6 +1652,7 @@ impl EditorScreen {
                         egui::ScrollArea::vertical()
                             .id_salt("transfer-target-scroll")
                             .max_height(210.0)
+                            .auto_shrink([false, true])
                             .show(ui, |ui| {
                                 for (cid, cname, ccountry) in &targets {
                                     let picked = modal.target_club.as_deref() == Some(cid.as_str());

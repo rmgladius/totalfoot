@@ -213,7 +213,7 @@ fn goals_panel(ui: &mut egui::Ui, world: &World, t: &Translator, view: &ManageVi
         if m.reviews.is_empty() {
             modkit::text(ui, &t.text("satellites-reviews-empty", None), 12.0, theme::MUTED);
         }
-        egui::ScrollArea::vertical().id_salt("satellites-reviews").max_height(ui.available_height() - 10.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("satellites-reviews").max_height(ui.available_height() - 10.0).show(ui, |ui| {
             for r in m.reviews.iter().rev() {
                 let met = r.goals.iter().filter(|g| g.1).count();
                 let line = t.text("satellites-review-line", Some(&args([("year", r.year.to_string()), ("met", met.to_string()), ("total", r.goals.len().to_string()), ("bonus", format::money(t, r.bonus))])));
@@ -356,7 +356,7 @@ fn brand_panel(ui: &mut egui::Ui, world: &World, files: &GameFiles, t: &Translat
     });
     ui.columns(2, |cols| {
         let ui = &mut cols[0];
-        egui::ScrollArea::vertical().id_salt("satellite-brand-editor").show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("satellite-brand-editor").show(ui, |ui| {
             heading(ui, &t.text("satellites-brand-title", None));
             menu_label(ui, &t.text("satellites-brand-name", None));
             ui.add(egui::TextEdit::singleline(name).desired_width(300.0).char_limit(30));

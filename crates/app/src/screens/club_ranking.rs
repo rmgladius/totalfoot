@@ -153,7 +153,7 @@ pub fn page(s: &mut CareerScreen, state: &mut ClubRankingState, ui: &mut egui::U
     ui.horizontal_top(|ui| {
         ui.vertical(|ui| {
             ui.set_width(460.0);
-            ranking(ui, t, files, world, state, &list, height);
+            crate::screens::modkit::framed(ui, None, |ui| ranking(ui, t, files, world, state, &list, height - 14.0));
         });
         ui.add_space(14.0);
         ui.vertical(|ui| {
@@ -173,12 +173,14 @@ pub fn page(s: &mut CareerScreen, state: &mut ClubRankingState, ui: &mut egui::U
 }
 
 fn ranking(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, state: &mut ClubRankingState, list: &[(ClubId, [i32; 3])], height: f32) {
-    let width = ui.available_width();
+    let full = ui.available_width();
+    // the rows leave the scroll bar its lane
+    let width = full - crate::screens::modkit::lane(ui, list.len(), 28.0, height - 30.0);
     let value_key = ["club-ranking-column-reputation", "club-ranking-column-record", "club-ranking-column-points"][state.mode];
-    let (header, _) = ui.allocate_exact_size(egui::vec2(width, 26.0), egui::Sense::hover());
+    let (header, _) = ui.allocate_exact_size(egui::vec2(full, 26.0), egui::Sense::hover());
     ui.painter().rect_filled(header, 6.0, theme::HEADER);
     ui.painter().text(egui::pos2(header.left() + 56.0, header.center().y), egui::Align2::LEFT_CENTER, t.text("club-ranking-column-team", None), theme::bold(12.0), crate::screens::modkit::GOLD);
-    ui.painter().text(egui::pos2(header.right() - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text(value_key, None), theme::bold(12.0), crate::screens::modkit::GOLD);
+    ui.painter().text(egui::pos2(header.left() + width - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text(value_key, None), theme::bold(12.0), crate::screens::modkit::GOLD);
     ui.add_space(2.0);
     ui.spacing_mut().item_spacing.y = 0.0;
     egui::ScrollArea::vertical().id_salt("club-ranking-rows").auto_shrink([false, false]).max_height(height - 30.0).show_rows(ui, 28.0, list.len(), |ui, range| {
@@ -243,25 +245,28 @@ fn details(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, 
         return gallery;
     }
     ui.add_space(10.0);
-    let (header, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
-    ui.painter().rect_filled(header, 6.0, theme::HEADER);
-    ui.painter().text(egui::pos2(header.left() + 8.0, header.center().y), egui::Align2::LEFT_CENTER, t.text("club-ranking-column-competition", None), theme::bold(12.0), crate::screens::modkit::GOLD);
-    ui.painter().text(egui::pos2(header.right() - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text("club-ranking-column-points", None), theme::bold(12.0), crate::screens::modkit::GOLD);
-    for kind in 1..=14usize {
-        let value = if mode == 1 {
-            let r = c.all_time_record.get(kind).cloned().unwrap_or_default();
-            (r.first().copied().unwrap_or(0) > 0).then(|| t.text("club-ranking-record", Some(&args([("points", r[0]), ("for", r.get(1).copied().unwrap_or(0)), ("against", r.get(2).copied().unwrap_or(0))]))))
-        } else {
-            let v = c.ranking_points.get(kind).copied().unwrap_or(0);
-            (v > 0).then(|| v.to_string())
-        };
-        if let Some(v) = value
-            && kind_shown(world, club, kind)
-        {
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
-            ui.painter().text(egui::pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, kind_name(t, kind, c.country), theme::regular(13.0), theme::TEXT);
-            ui.painter().text(egui::pos2(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, v, theme::bold(12.0), theme::TEXT);
+    // the points by competition, a table in its block
+    crate::screens::modkit::framed(ui, None, |ui| {
+        let (header, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+        ui.painter().rect_filled(header, 6.0, theme::HEADER);
+        ui.painter().text(egui::pos2(header.left() + 8.0, header.center().y), egui::Align2::LEFT_CENTER, t.text("club-ranking-column-competition", None), theme::bold(12.0), crate::screens::modkit::GOLD);
+        ui.painter().text(egui::pos2(header.right() - 10.0, header.center().y), egui::Align2::RIGHT_CENTER, t.text("club-ranking-column-points", None), theme::bold(12.0), crate::screens::modkit::GOLD);
+        for kind in 1..=14usize {
+            let value = if mode == 1 {
+                let r = c.all_time_record.get(kind).cloned().unwrap_or_default();
+                (r.first().copied().unwrap_or(0) > 0).then(|| t.text("club-ranking-record", Some(&args([("points", r[0]), ("for", r.get(1).copied().unwrap_or(0)), ("against", r.get(2).copied().unwrap_or(0))]))))
+            } else {
+                let v = c.ranking_points.get(kind).copied().unwrap_or(0);
+                (v > 0).then(|| v.to_string())
+            };
+            if let Some(v) = value
+                && kind_shown(world, club, kind)
+            {
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::hover());
+                ui.painter().text(egui::pos2(rect.left() + 8.0, rect.center().y), egui::Align2::LEFT_CENTER, kind_name(t, kind, c.country), theme::regular(13.0), theme::TEXT);
+                ui.painter().text(egui::pos2(rect.right() - 10.0, rect.center().y), egui::Align2::RIGHT_CENTER, v, theme::bold(12.0), theme::TEXT);
+            }
         }
-    }
+    });
     gallery
 }

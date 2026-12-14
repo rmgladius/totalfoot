@@ -397,7 +397,7 @@ pub fn number_window(s: &mut CareerScreen, state: &mut NumberState, ctx: &egui::
         ui.columns(2, |cols| {
             cols[0].label(egui::RichText::new(t.text("squad-numbers-select", None)).font(theme::bold(12.0)));
             cols[0].add_space(4.0);
-            egui::ScrollArea::vertical().id_salt("squad-numbers-list").max_height(300.0).show(&mut cols[0], |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("squad-numbers-list").max_height(300.0).show(&mut cols[0], |ui| {
                 for &p in &squad {
                     let pl = s.career.world.player(p);
                     let selected = state.selected == Some(p);

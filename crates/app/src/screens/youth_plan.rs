@@ -143,7 +143,7 @@ fn rules_panel(s: &mut CareerScreen, club: ClubId, ui: &mut egui::Ui, t: &Transl
     let mut rules = world.mods.youth_plan.rules.clone();
     let (total, left) = youth_plan::budget(world, club);
     let auto = |needed: i32| if coordinator >= needed { t.text("youth-plan-auto", None) } else { t.text("youth-plan-manual", Some(&args([("level", needed.to_string())]))) };
-    egui::ScrollArea::vertical().id_salt("youth-plan-rules").show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("youth-plan-rules").show(ui, |ui| {
         ui.label(egui::RichText::new(auto(youth_plan::AUTO_PROMOTE_LEVEL)).font(theme::bold(11.0)).color(GOLD_DARK));
         rule(ui, &mut rules.promote, &mut rules.promote_rank, 1, 6, &t.text("youth-plan-rule-promote", None));
         rule(ui, &mut rules.release, &mut rules.release_rank, 1, 6, &t.text("youth-plan-rule-release", None));

@@ -84,9 +84,9 @@ fn left_column(
 
     // Club Tree in scroll area
     let mut picked_club = None;
-    egui::Frame::new().fill(theme::OUTER).inner_margin(6).corner_radius(4).show(ui, |ui| {
+    egui::Frame::new().fill(theme::OUTER).stroke(Stroke::new(1.0, theme::BORDER)).inner_margin(6).corner_radius(8).show(ui, |ui| {
         ui.set_width(ui.available_width());
-        egui::ScrollArea::vertical().id_salt("teams-tree").max_height(280.0).show(ui, |ui| {
+        egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("teams-tree").max_height(280.0).show(ui, |ui| {
             if let Some(c) = club_tree(ui, t, files, &s.career.world, &s.teams_search, viewed, false) {
                 picked_club = Some(c);
             }
@@ -333,7 +333,7 @@ fn player_card(
             }
         } else {
             // Tab Carreira
-            egui::ScrollArea::vertical().id_salt("teams-player-career").max_height(140.0).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("teams-player-career").max_height(140.0).show(ui, |ui| {
                 egui::Grid::new("teams-career-table").striped(true).spacing([6.0, 2.0]).show(ui, |ui| {
                     ui.label(egui::RichText::new(t.text("teams-career-col-year", None)).font(theme::bold(10.0)));
                     ui.label(egui::RichText::new(t.text("teams-career-col-club", None)).font(theme::bold(10.0)));
@@ -511,7 +511,8 @@ fn right_column(
 
     // Squad Table (`b.U`)
     // its own scope: the table takes the spacing away for its rows only
-    ui.scope(|ui| squad_table(s, ui, t, files, viewed));
+    // the squad in a block of its own
+    ui.scope(|ui| crate::screens::modkit::framed(ui, None, |ui| squad_table(s, ui, t, files, viewed)));
 
     ui.add_space(8.0);
 
@@ -602,7 +603,9 @@ fn squad_table(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
     ]);
 
     let fixed: f32 = columns.iter().filter(|(k, _)| *k != "squad-column-name").map(|(_, w)| w).sum();
-    let name_width = (ui.available_width() - fixed - 2.0).max(120.0);
+    // the rows leave the scroll bar its lane
+    let lane = crate::screens::modkit::lane(ui, squad.len(), 20.0, 340.0);
+    let name_width = (ui.available_width() - fixed - 2.0 - lane).max(120.0);
     let widths: Vec<f32> = columns.iter().map(|(k, w)| if *k == "squad-column-name" { name_width } else { *w }).collect();
     let total: f32 = widths.iter().sum();
 
@@ -629,7 +632,7 @@ fn squad_table(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
     let mut clicked = None;
     let mut opened = None;
 
-    egui::ScrollArea::vertical().id_salt("teams-squad-scroll").max_height(340.0).show(ui, |ui| {
+    egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("teams-squad-scroll").max_height(340.0).show(ui, |ui| {
         for (i, &p) in squad.iter().enumerate() {
             let (rect, response) = ui.allocate_exact_size(egui::vec2(total, 20.0), egui::Sense::click());
             if response.clicked() {

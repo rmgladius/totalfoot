@@ -495,7 +495,8 @@ fn naming_card(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut AssetsState,
                 ui.set_width(ui.available_width());
                 ui.horizontal(|ui| {
                     ui.vertical(|ui| {
-                        ui.set_width(ui.available_width() - 90.0);
+                        // the text wraps before the button (120 wide) and a gap
+                        ui.set_width(ui.available_width() - 120.0 - 14.0);
                         let brand = brasfoot_model::brands::NAMING_BRANDS[offer.brand];
                         modkit::strong(ui, &t.text("assets-naming-offer-name", Some(&args([("stadium", offer.stadium_name.clone()), ("brand", brand.to_owned())]))), 11.0, theme::TEXT);
                         let profile = t.text(&format!("assets-naming-profile-{}", offer.years), None);

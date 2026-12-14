@@ -382,7 +382,7 @@ impl PatchesScreen {
             if self.show_issues {
                 let mut issues: Vec<&Issue> = loaded.issues.iter().collect();
                 issues.sort_by(|a, b| b.kind.severity().cmp(&a.kind.severity()).then(a.path.cmp(&b.path)));
-                egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| {
+                egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(260.0).show(ui, |ui| {
                     for issue in issues.iter().take(SHOWN_ISSUES) {
                         let color = if issue.kind.severity() == Severity::Error { theme::BAD } else { theme::MUTED };
                         ui.label(RichText::new(issue_text(t, issue)).font(theme::regular(11.0)).color(color));

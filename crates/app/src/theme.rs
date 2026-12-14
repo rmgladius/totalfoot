@@ -140,6 +140,8 @@ pub fn apply(ctx: &egui::Context) {
         s.animation_time = 0.0;
         s.scroll_animation = egui::style::ScrollAnimation::none();
         s.spacing.item_spacing = egui::vec2(6.0, 4.0);
+        // the scroll bar has a lane of its own at the list's right edge: it never covers what scrolls
+        s.spacing.scroll.floating_allocated_width = s.spacing.scroll.bar_width + 4.0;
         s.spacing.button_padding = egui::vec2(8.0, 4.0);
         s.text_styles.insert(egui::TextStyle::Body, regular(12.0));
         s.text_styles.insert(egui::TextStyle::Button, regular(12.0));

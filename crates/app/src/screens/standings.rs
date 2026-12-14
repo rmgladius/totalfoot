@@ -174,18 +174,22 @@ fn body(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFil
                 }
             });
             ui.add_space(14.0);
-            egui::ScrollArea::vertical().id_salt("table").max_height(ui.available_height().min(height - 44.0)).show(ui, |ui| {
-                if let Some(&stage) = stages.get(stage_index) {
-                    match world.stage(stage).class {
-                        StageKind::League => league(s, ui, t, files, stage),
-                        StageKind::Knockout => {
-                            let is_prelim = world.competition(current).main_stage.and_then(|m| stages.iter().position(|&st| st == m)).is_some_and(|mp| stage_index < mp);
-                            knockout(world, ui, files, t, stage, is_prelim);
+            // the table in a block down to the window's foot
+            modkit::framed(ui, None, |ui| {
+                ui.set_min_height(ui.available_height());
+                egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("table").max_height(ui.available_height()).show(ui, |ui| {
+                    if let Some(&stage) = stages.get(stage_index) {
+                        match world.stage(stage).class {
+                            StageKind::League => league(s, ui, t, files, stage),
+                            StageKind::Knockout => {
+                                let is_prelim = world.competition(current).main_stage.and_then(|m| stages.iter().position(|&st| st == m)).is_some_and(|mp| stage_index < mp);
+                                knockout(world, ui, files, t, stage, is_prelim);
+                            }
                         }
+                    } else {
+                        ui.label(t.text("tables-nothing-yet", None));
                     }
-                } else {
-                    ui.label(t.text("tables-nothing-yet", None));
-                }
+                });
             });
         });
         ui.add_space(14.0);
@@ -195,7 +199,7 @@ fn body(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameFil
             let league_stage = stages.get(stage_index).filter(|&&st| world.stage(st).class == StageKind::League).copied();
             let rounds = show_rounds && league_stage.is_some();
             let room = (height - 40.0).max(120.0);
-            egui::ScrollArea::vertical().id_salt("right").max_height(room).show(ui, |ui| {
+            egui::ScrollArea::vertical().auto_shrink([false, true]).id_salt("right").max_height(room).show(ui, |ui| {
                 ui.set_min_height(room);
                 if rounds {
                     rounds_list(world, &s.career.runtime.clock, ui, t, league_stage.expect("checked"));
@@ -542,7 +546,6 @@ fn statistics(s: &CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameF
         (x.club, format!("{} ({club})", x.name))
     };
     ui.spacing_mut().item_spacing.y = 0.0;
-    theme::header_strip(ui, &t.text("tables-top-scorers", None), &[&t.text("tables-goals", None), &t.text("tables-games", None)]);
     let scorers: Vec<(Option<ClubId>, String, String, String)> = view::top_scorers(world, c, 5)
         .into_iter()
         .map(|(p, g, j)| {
@@ -550,9 +553,12 @@ fn statistics(s: &CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameF
             (club, text, g.to_string(), j.to_string())
         })
         .collect();
-    card_rows(world, ui, files, &scorers, &empty);
+    // each list in a block of its own
+    modkit::framed(ui, None, |ui| {
+        theme::header_strip(ui, &t.text("tables-top-scorers", None), &[&t.text("tables-goals", None), &t.text("tables-games", None)]);
+        card_rows(world, ui, files, &scorers, &empty);
+    });
     ui.add_space(10.0);
-    theme::header_strip(ui, &t.text("tables-best-ratings", None), &[&t.text("tables-rating", None), &t.text("tables-games", None)]);
     let ratings: Vec<(Option<ClubId>, String, String, String)> = view::best_ratings(world, c)
         .into_iter()
         .map(|(p, r, j)| {
@@ -561,9 +567,11 @@ fn statistics(s: &CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameF
             (club, format!("{} - {}", widgets::position_short(t, x.position), text), format::rating_two(t, r), j.to_string())
         })
         .collect();
-    card_rows(world, ui, files, &ratings, &empty);
+    modkit::framed(ui, None, |ui| {
+        theme::header_strip(ui, &t.text("tables-best-ratings", None), &[&t.text("tables-rating", None), &t.text("tables-games", None)]);
+        card_rows(world, ui, files, &ratings, &empty);
+    });
     ui.add_space(10.0);
-    theme::header_strip(ui, &t.text("tables-history", None), &[]);
     let h = view::competition_history(world, c);
     let mut lines: Vec<(String, String)> = Vec::new();
     let average = if h.games > 0 { format::rating_two(t, h.goals as f64 / h.games as f64) } else { "--".into() };
@@ -577,8 +585,9 @@ fn statistics(s: &CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &GameF
     lines.push((t.text("tables-last-champion", None), h.last_champion.map(|c| widgets::club_name(t, world, c)).unwrap_or_else(|| empty.clone())));
     let winners = if h.most_titles.is_empty() { empty.clone() } else { h.most_titles.iter().map(|(c, n)| format!("{} ({n})", widgets::club_name(t, world, *c))).collect::<Vec<_>>().join("\n") };
     lines.push((t.text("tables-most-titles", None), winners));
-    egui::Frame::new().fill(theme::CARD).inner_margin(5).show(ui, |ui| {
-        ui.set_width(ui.available_width());
+    modkit::framed(ui, None, |ui| {
+        theme::header_strip(ui, &t.text("tables-history", None), &[]);
+        ui.add_space(6.0);
         ui.spacing_mut().item_spacing.y = 6.0;
         // the values wrap inside the column instead of widening it past the window
         let label_width = lines
@@ -608,20 +617,24 @@ fn rounds_list(world: &World, clock: &brasfoot_model::clock::Clock, ui: &mut egu
     let rounds = view::league_rounds(world, stage);
     let kickoffs = crate::kickoff::Kickoffs::new(world);
     for (i, round) in rounds.iter().enumerate() {
-        ui.label(egui::RichText::new(t.text("tables-round", Some(&args([("number", i + 1)])))).font(theme::bold(12.0)));
-        for &m in round {
-            let g = world.game_match(m);
-            let name = |c: Option<ClubId>| c.map(|c| widgets::club_name(t, world, c)).unwrap_or_default();
-            ui.horizontal(|ui| {
-                ui.add_sized([120.0, 20.0], egui::Label::new(egui::RichText::new(name(g.home)).font(theme::regular(11.0))).halign(egui::Align::Max).truncate());
-                ui.add_sized([30.0, 20.0], egui::Label::new(egui::RichText::new(if g.played { format!("{}x{}", g.home_goals, g.away_goals) } else { "x".into() }).font(theme::bold(11.0))));
-                ui.add_sized([120.0, 20.0], egui::Label::new(egui::RichText::new(name(g.away)).font(theme::regular(11.0))).truncate());
-                // not in the game: the kick-off slot
-                if let (Some(k), Some(day)) = (kickoffs.of(world, clock, m), world.game.days.get(g.day.max(0) as usize)) {
-                    ui.label(egui::RichText::new(crate::format::kickoff(t, clock, day.date, k)).font(theme::regular(10.0)).color(theme::MUTED));
-                }
-            });
-        }
+        // each round in a block, its number as the title
+        modkit::framed(ui, Some(&t.text("tables-round", Some(&args([("number", i + 1)])))), |ui| {
+            // the two names share what the score and the kick-off leave
+            let name_w = ((ui.available_width() - 30.0 - 64.0 - 18.0) / 2.0).max(60.0);
+            for &m in round {
+                let g = world.game_match(m);
+                let name = |c: Option<ClubId>| c.map(|c| widgets::club_name(t, world, c)).unwrap_or_default();
+                ui.horizontal(|ui| {
+                    ui.add_sized([name_w, 20.0], egui::Label::new(egui::RichText::new(name(g.home)).font(theme::regular(11.0))).halign(egui::Align::Max).truncate());
+                    ui.add_sized([30.0, 20.0], egui::Label::new(egui::RichText::new(if g.played { format!("{}x{}", g.home_goals, g.away_goals) } else { "x".into() }).font(theme::bold(11.0))));
+                    ui.add_sized([name_w, 20.0], egui::Label::new(egui::RichText::new(name(g.away)).font(theme::regular(11.0))).truncate());
+                    // not in the game: the kick-off slot
+                    if let (Some(k), Some(day)) = (kickoffs.of(world, clock, m), world.game.days.get(g.day.max(0) as usize)) {
+                        ui.label(egui::RichText::new(crate::format::kickoff(t, clock, day.date, k)).font(theme::regular(10.0)).color(theme::MUTED));
+                    }
+                });
+            }
+        });
         ui.add_space(8.0);
     }
 }

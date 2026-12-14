@@ -140,6 +140,7 @@ impl EditorScreen {
             let mut clicked = None;
             egui::Frame::new()
                 .fill(theme::OUTER)
+                .stroke(egui::Stroke::new(1.0, theme::BORDER))
                 .corner_radius(8)
                 .inner_margin(6)
                 .show(ui, |ui| {
@@ -736,6 +737,7 @@ impl EditorScreen {
             let mut clicked = None;
             egui::Frame::new()
                 .fill(theme::OUTER)
+                .stroke(egui::Stroke::new(1.0, theme::BORDER))
                 .corner_radius(8)
                 .inner_margin(6)
                 .show(ui, |ui| {

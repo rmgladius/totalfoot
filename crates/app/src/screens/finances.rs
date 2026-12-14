@@ -777,52 +777,53 @@ fn sponsors_tab(ui: &mut egui::Ui, s: &mut CareerScreen, state: &mut FinancesSta
     // the offers on the table
     let world = &s.career.world;
     let offers = world.mods.sponsor_slots.offers.clone();
-    ui.label(egui::RichText::new(t.text("finances-sponsors-table", None)).font(theme::bold(12.0)).color(GOLD));
-    ui.add_space(4.0);
-    if offers.is_empty() {
-        modkit::text(ui, &t.text("finances-sponsors-none", None), 13.0, theme::MUTED);
-    } else {
-        let rows: Vec<Vec<Cell>> = offers
-            .iter()
-            .map(|k| {
-                vec![
-                    Cell::from(labels::sponsor_slot(t, k.slot, false)),
-                    Cell::from(brasfoot_model::brands::slot_brand(k.brand)),
-                    Cell::from(labels::slot_kind(t, k.kind)),
-                    Cell::from(money(t, k.yearly)),
-                    Cell::from(k.years),
-                    Cell::from(if k.bonus > 0 { money(t, k.bonus) } else { "-".into() }),
-                    Cell::from(date_of(k.valid_until)),
-                ]
-            })
-            .collect();
-        let columns = modkit::columns(
-            t,
-            &[
-                ("finances-sponsors-column-slot", 150.0),
-                ("finances-sponsors-column-company", 200.0),
-                ("finances-sponsors-column-kind", 100.0),
-                ("finances-sponsors-column-yearly", 100.0),
-                ("finances-sponsors-column-seasons", 90.0),
-                ("finances-sponsors-column-bonus", 120.0),
-                ("finances-sponsors-column-until", 100.0),
-            ],
-        );
-        let height = ui.available_height() - 40.0;
-        modkit::select_table(ui, files, "finances-offers", &columns, &rows, &mut state.offer, height);
-        ui.horizontal(|ui| {
-            if controls::button(ui, &t.text("finances-sponsors-sign", None), controls::Kind::Secondary, true).clicked()
-                && let Some(i) = state.offer
-            {
-                action = Some(SponsorAction::Sign(i));
-            }
-            if controls::button(ui, &t.text("finances-sponsors-refuse", None), controls::Kind::Secondary, true).clicked()
-                && let Some(i) = state.offer
-            {
-                action = Some(SponsorAction::Refuse(i));
-            }
-        });
-    }
+    // the offers, their buttons at the foot, in a block of their own
+    modkit::framed(ui, Some(&t.text("finances-sponsors-table", None)), |ui| {
+        if offers.is_empty() {
+            modkit::text(ui, &t.text("finances-sponsors-none", None), 13.0, theme::MUTED);
+        } else {
+            let rows: Vec<Vec<Cell>> = offers
+                .iter()
+                .map(|k| {
+                    vec![
+                        Cell::from(labels::sponsor_slot(t, k.slot, false)),
+                        Cell::from(brasfoot_model::brands::slot_brand(k.brand)),
+                        Cell::from(labels::slot_kind(t, k.kind)),
+                        Cell::from(money(t, k.yearly)),
+                        Cell::from(k.years),
+                        Cell::from(if k.bonus > 0 { money(t, k.bonus) } else { "-".into() }),
+                        Cell::from(date_of(k.valid_until)),
+                    ]
+                })
+                .collect();
+            let columns = modkit::columns(
+                t,
+                &[
+                    ("finances-sponsors-column-slot", 150.0),
+                    ("finances-sponsors-column-company", 200.0),
+                    ("finances-sponsors-column-kind", 100.0),
+                    ("finances-sponsors-column-yearly", 100.0),
+                    ("finances-sponsors-column-seasons", 90.0),
+                    ("finances-sponsors-column-bonus", 120.0),
+                    ("finances-sponsors-column-until", 100.0),
+                ],
+            );
+            let height = ui.available_height() - 40.0;
+            modkit::select_table(ui, files, "finances-offers", &columns, &rows, &mut state.offer, height);
+            ui.horizontal(|ui| {
+                if controls::button(ui, &t.text("finances-sponsors-sign", None), controls::Kind::Secondary, true).clicked()
+                    && let Some(i) = state.offer
+                {
+                    action = Some(SponsorAction::Sign(i));
+                }
+                if controls::button(ui, &t.text("finances-sponsors-refuse", None), controls::Kind::Secondary, true).clicked()
+                    && let Some(i) = state.offer
+                {
+                    action = Some(SponsorAction::Refuse(i));
+                }
+            });
+        }
+    });
     if action.is_some() {
         state.sponsors_cache = None;
     }
@@ -1039,8 +1040,6 @@ fn transfers_tab(ui: &mut egui::Ui, s: &mut CareerScreen, me: ClubId, t: &Transl
             ]
         })
         .collect();
-    ui.label(egui::RichText::new(t.text("finances-transfers-by-year", None)).font(theme::bold(12.0)).color(GOLD));
-    ui.add_space(4.0);
     let columns = modkit::columns(
         t,
         &[
@@ -1052,11 +1051,13 @@ fn transfers_tab(ui: &mut egui::Ui, s: &mut CareerScreen, me: ClubId, t: &Transl
             ("finances-transfers-column-balance", 120.0),
         ],
     );
-    let mut none = None;
-    modkit::select_table(ui, files, "finances-years", &columns, &years, &mut none, 150.0);
-    ui.add_space(8.0);
-    ui.label(egui::RichText::new(t.text("finances-transfers-all", None)).font(theme::bold(12.0)).color(GOLD));
-    ui.add_space(4.0);
+    // each table in its block, the years' as tall as its rows (up to five)
+    let years_height = 24.0 + years.len().clamp(1, 5) as f32 * 22.0 + 2.0;
+    modkit::framed(ui, Some(&t.text("finances-transfers-by-year", None)), |ui| {
+        let mut none = None;
+        modkit::select_table(ui, files, "finances-years", &columns, &years, &mut none, years_height);
+    });
+    ui.add_space(10.0);
     let columns = modkit::columns(
         t,
         &[
@@ -1067,8 +1068,10 @@ fn transfers_tab(ui: &mut egui::Ui, s: &mut CareerScreen, me: ClubId, t: &Transl
             ("finances-transfers-column-fee", 120.0),
         ],
     );
-    let mut none = None;
-    modkit::select_table(ui, files, "finances-transfers", &columns, &rows, &mut none, ui.available_height());
+    modkit::framed(ui, Some(&t.text("finances-transfers-all", None)), |ui| {
+        let mut none = None;
+        modkit::select_table(ui, files, "finances-transfers", &columns, &rows, &mut none, ui.available_height());
+    });
 }
 
 // Bank and credit
@@ -1286,7 +1289,7 @@ fn panel(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
         ui.set_width(ui.available_width());
         ui.label(egui::RichText::new(title).font(theme::bold(12.0)).color(GOLD));
         ui.add_space(10.0);
-        add(ui);
+        modkit::inside_block(|| add(ui));
     });
 }
 

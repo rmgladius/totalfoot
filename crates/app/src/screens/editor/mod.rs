@@ -1026,11 +1026,12 @@ impl EditorScreen {
                 ui.add_space(8.0);
                 egui::Frame::new()
                     .fill(theme::OUTER)
+                    .stroke(egui::Stroke::new(1.0, theme::BORDER))
                     .corner_radius(6)
                     .inner_margin(8)
                     .show(ui, |ui| {
                         ui.set_width(ui.available_width());
-                        egui::ScrollArea::vertical().max_height(150.0).show(ui, |ui| {
+                        egui::ScrollArea::vertical().auto_shrink([false, true]).max_height(150.0).show(ui, |ui| {
                             for issue in self.issues.iter().take(100) {
                                 let col = if issue.kind.severity() == Severity::Error { theme::BAD } else { theme::MUTED };
                                 ui.label(RichText::new(issue_text(t, issue)).font(theme::regular(11.0)).color(col));
