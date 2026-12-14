@@ -589,9 +589,14 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
         let listed = s.career.world.player(p).listed_for_sale;
         buttons.push((t.text(if listed { "home-action-unlist" } else { "home-action-sell" }, None), true, String::new(), 2));
         buttons.push((t.text("home-action-contract", None), true, String::new(), 3));
-        // qW: only a player over 32 may retire
-        let can = player_actions::can_retire(&s.career.world, p);
-        buttons.push((t.text("home-action-retire", None), can, t.text("player-action-retire-age", None), 4));
+        // qW: only a player over 32 may retire; not in the original: the others' contract can be
+        // ended instead
+        if player_actions::can_retire(&s.career.world, p) {
+            buttons.push((t.text("home-action-retire", None), true, String::new(), 4));
+        } else {
+            let block = player_actions::termination_block(t, &s.career.world, p);
+            buttons.push((t.text("home-action-terminate", None), block.is_none(), block.unwrap_or_default(), 5));
+        }
         buttons.push((t.text("teams-tab-career", None), true, String::new(), 1));
     }
     let mut clicked = None;
@@ -628,6 +633,7 @@ fn player_card(s: &mut CareerScreen, ui: &mut egui::Ui, t: &Translator, files: &
             s.contract_open = true;
         }
         Some(4) => player_actions::apply(s, p, player_actions::PlayerAction::Retire),
+        Some(5) => player_actions::apply(s, p, player_actions::PlayerAction::Terminate),
         _ => {}
     }
 }

@@ -381,6 +381,67 @@ impl Sim<'_> {
         if n.buyer.is_none() && self.world.season() > 2 && n.from_offer && n.value < x.market_value {
             self.find_buyer_any_club(n);
         }
+        // not in the original: a human club's player nobody near its division wants (a top
+        // division side's player of strength 21 to 29: the first division asks 40, the second 30,
+        // and only 20 or less opens every division) is looked for in every division, his club's
+        // country first
+        if n.buyer.is_none() && seller_human {
+            n.buyer = self.club_in_any_division(n.player, n.seller, n.squad_limit);
+        }
+    }
+
+    /// Not in the original: an AI club of any division that would sign the player, of the
+    /// `from` club's country first, else of anywhere; never a national team.
+    fn club_in_any_division(&mut self, p: PlayerId, from: ClubId, squad_limit: usize) -> Option<ClubId> {
+        let x = self.world.player(p).clone();
+        let national: std::collections::HashSet<ClubId> = self.world.game.countries.iter().filter_map(|&c| self.world.country(c).national_team).collect();
+        let mut candidates: Vec<ClubId> = self
+            .world
+            .game
+            .clubs
+            .iter()
+            .copied()
+            .filter(|&c| {
+                let k = self.world.club(c);
+                Some(c) != x.club && c != from && !k.human && k.squad.len() < squad_limit && k.id != x.previous_club && !national.contains(&c)
+            })
+            .collect();
+        self.runtime.rng.shuffle(&mut candidates);
+        let home = self.world.club(from).country;
+        candidates
+            .iter()
+            .copied()
+            .find(|&c| self.world.club(c).country == home && self.club_wants(c, p, false))
+            .or_else(|| candidates.iter().copied().find(|&c| self.club_wants(c, p, false)))
+    }
+
+    /// Not in the original: the human club ends a player's contract. It pays the wages left on
+    /// it ("Multa de rescisão"); the player joins, for nothing, an AI club that wants him (his
+    /// club's country first), or ends his career when none does.
+    pub fn terminate_contract(&mut self, p: PlayerId) -> Result<Termination, TerminationError> {
+        let from = termination_allowed(self.world, p)?;
+        let cost = termination_cost(self.world, p);
+        if self.world.club(from).cash < cost {
+            return Err(TerminationError::Cash);
+        }
+        self.world.club_payment(from, cost.min(i32::MAX as i64) as i32, 8);
+        match self.club_in_any_division(p, from, 35) {
+            Some(to) => {
+                self.move_player(p, to, 0, false, false);
+                Ok(Termination::Joined(to, cost))
+            }
+            None => {
+                // he leaves football, as a player who retires
+                self.world.club_mut(from).squad.retain(|&x| x != p);
+                self.drop_departed_takers(from);
+                let pl = self.world.player_mut(p);
+                pl.club = None;
+                pl.listed_for_sale = false;
+                pl.listed_for_loan = false;
+                self.world.game.players.retain(|&x| x != p);
+                Ok(Termination::Retired(cost))
+            }
+        }
     }
 
     /// `l.cJ()`: any club in the world for an offer below the market value.
@@ -890,4 +951,52 @@ impl Sim<'_> {
             }
         }
     }
+}
+
+/// Not in the original: where a player whose contract the human club ended went, and what it
+/// cost.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Termination {
+    /// To this AI club, for nothing.
+    Joined(ClubId, i64),
+    /// Nobody wanted him: his career is over.
+    Retired(i64),
+}
+
+/// Why a contract can't be ended.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum TerminationError {
+    /// He is not a player of a human club.
+    NotHuman,
+    /// He is on loan (out of the club, or at it from another).
+    OnLoan,
+    /// The squad would be too short.
+    Squad,
+    /// The club's cash does not cover the wages left.
+    Cash,
+}
+
+/// Not in the original: the smallest squad a contract can be ended from.
+pub const TERMINATION_SQUAD_MIN: usize = 16;
+
+/// Not in the original: the player's human club, if his contract can be ended now.
+pub fn termination_allowed(world: &brasfoot_model::world::World, p: PlayerId) -> Result<ClubId, TerminationError> {
+    let x = world.player(p);
+    let Some(club) = x.club.filter(|&c| world.club(c).human) else { return Err(TerminationError::NotHuman) };
+    if x.on_loan || world.game.loans.iter().any(|l| l.player == Some(p)) {
+        return Err(TerminationError::OnLoan);
+    }
+    if world.club(club).squad.len() <= TERMINATION_SQUAD_MIN {
+        return Err(TerminationError::Squad);
+    }
+    Ok(club)
+}
+
+/// Not in the original: what ending the player's contract costs, the wages left on it: a
+/// month's wage for each 30 days to its end (weekly wages count 52 weeks in 12 months).
+pub fn termination_cost(world: &brasfoot_model::world::World, p: PlayerId) -> i64 {
+    let x = world.player(p);
+    let days = x.contract_days_left(world.today_millis()).max(0) as i64;
+    let monthly = if world.game.monthly_salary { x.salary as i64 } else { brasfoot_model::rng::java_round(x.salary as f64 * 52.0 / 12.0) };
+    monthly * days / 30
 }

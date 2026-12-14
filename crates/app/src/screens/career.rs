@@ -72,6 +72,8 @@ pub struct CareerScreen {
     /// confirming it for the tournament it plays today; the match waits.
     pub national_confirm_later: bool,
     pub sell: Option<player_actions::SellState>,
+    /// Not in the original: "Rescindir contrato" asked for a player.
+    pub terminate: Option<player_actions::TerminateState>,
     pub numbers: Option<player_actions::NumberState>,
     pub messages_state: messages::MessagesState,
     pub coaches_open: bool,
@@ -185,6 +187,7 @@ impl CareerScreen {
             national_cover: Default::default(),
             national_confirm_later: false,
             sell: None,
+            terminate: None,
             numbers: None,
             messages_state: Default::default(),
             coaches_open: false,
@@ -415,6 +418,13 @@ impl CareerScreen {
             player_actions::sell_window(self, &mut state, &ctx, t, files, &mut open);
             if open {
                 self.sell = Some(state);
+            }
+        }
+        if let Some(mut state) = self.terminate.take() {
+            let mut open = true;
+            player_actions::terminate_window(self, &mut state, &ctx, t, files, &mut open);
+            if open {
+                self.terminate = Some(state);
             }
         }
         if let Some(mut state) = self.numbers.take() {
@@ -1080,6 +1090,7 @@ impl CareerScreen {
             || world.mods.national_offer.is_some()
             || self.career.national_cover_back().is_some()
             || self.sell.is_some()
+            || self.terminate.is_some()
             || self.market.is_some()
             || self.finances.is_some()
             || self.management.is_some()

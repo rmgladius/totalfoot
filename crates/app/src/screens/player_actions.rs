@@ -36,6 +36,8 @@ pub enum PlayerAction {
     BuyLoaned,
     /// "Pôr para empréstimo" / "Não pôr para empréstimo" (`qE`)
     ToggleLoan,
+    /// Not in the original: "Rescindir contrato"
+    Terminate,
 }
 
 /// `qW` is only there for the players over 32.
@@ -65,6 +67,7 @@ pub fn context_menu(ui: &mut egui::Ui, t: &Translator, world: &World, p: PlayerI
         entry(ui, "player-action-not-for-sale", Some(PlayerAction::Unlist), true);
     }
     entry(ui, "player-menu-retire", Some(PlayerAction::Retire), can_retire(world, p));
+    entry(ui, "player-menu-terminate", Some(PlayerAction::Terminate), brasfoot_simulation::market::termination_allowed(world, p).is_ok());
     widgets::menu_separator(ui);
     entry(ui, "player-menu-number", Some(PlayerAction::Number), true);
     widgets::menu_separator(ui);
@@ -106,6 +109,99 @@ pub fn apply(s: &mut CareerScreen, p: PlayerId, action: PlayerAction) {
             let x = s.career.world.player_mut(p);
             x.listed_for_loan = !x.listed_for_loan;
         }
+        PlayerAction::Terminate => s.terminate = Some(TerminateState { player: p }),
+    }
+}
+
+/// Not in the original: why the player's contract can't be ended now, for the button's tip.
+pub fn termination_block(t: &Translator, world: &World, p: PlayerId) -> Option<String> {
+    use brasfoot_simulation::market::{TERMINATION_SQUAD_MIN, TerminationError, termination_allowed};
+    match termination_allowed(world, p) {
+        Ok(_) => None,
+        Err(TerminationError::OnLoan) => Some(t.text("terminate-blocked-loan", None)),
+        Err(TerminationError::Squad) => Some(t.text("terminate-blocked-squad", Some(&args([("min", TERMINATION_SQUAD_MIN as i64)])))),
+        Err(TerminationError::Cash) => Some(t.text("terminate-no-cash", None)),
+        Err(TerminationError::NotHuman) => Some(String::new()),
+    }
+}
+
+/// Not in the original: "Rescindir contrato", the wages left and where the player goes.
+pub struct TerminateState {
+    pub player: PlayerId,
+}
+
+pub fn terminate_window(s: &mut CareerScreen, state: &mut TerminateState, ctx: &egui::Context, t: &Translator, files: &GameFiles, open: &mut bool) {
+    let frame = crate::screens::modkit::window_frame();
+    let p = state.player;
+    let mut confirmed = false;
+    motion::dialog(ctx, "terminate-contract", open, egui::vec2(470.0, 305.0), frame, |ui, open| {
+        if widgets::dialog_title(ui, files, Some(glyphs::CONTRACT), &t.text("terminate-title", None)) {
+            *open = false;
+        }
+        let world = &s.career.world;
+        let x = world.player(p);
+        let Some(club) = x.club else {
+            *open = false;
+            return;
+        };
+        ui.label(egui::RichText::new(&x.name).font(theme::bold(16.0)).color(theme::STAR));
+        ui.add_space(6.0);
+        ui.add(egui::Label::new(egui::RichText::new(t.text("terminate-explanation", None)).font(theme::regular(13.0)).color(theme::TEXT)).wrap());
+        ui.add_space(10.0);
+        let cost = brasfoot_simulation::market::termination_cost(world, p);
+        let cash = world.club(club).cash;
+        let rows = [
+            ("terminate-label-until", format::date(t, &s.career.runtime.clock, x.contract_until), theme::TEXT),
+            ("terminate-label-cost", format::money(t, cost), theme::WARN),
+            ("terminate-label-cash", format::money(t, cash), if cash >= cost { theme::GOOD } else { theme::BAD }),
+        ];
+        egui::Frame::new().fill(theme::CARD).stroke(Stroke::new(1.0, theme::BORDER)).corner_radius(10).inner_margin(12).show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            egui::Grid::new("terminate-rows").num_columns(2).spacing(egui::vec2(16.0, 6.0)).show(ui, |ui| {
+                for (key, value, color) in rows {
+                    ui.label(egui::RichText::new(t.text(key, None)).font(theme::regular(13.0)).color(theme::MUTED));
+                    ui.label(egui::RichText::new(value).font(theme::bold(13.0)).color(color));
+                    ui.end_row();
+                }
+            });
+        });
+        let block = if cash < cost { Some(t.text("terminate-no-cash", None)) } else { termination_block(t, world, p) };
+        if let Some(why) = block.as_ref().filter(|w| !w.is_empty()) {
+            ui.add_space(8.0);
+            ui.label(egui::RichText::new(why).font(theme::regular(12.0)).color(theme::BAD));
+        }
+        ui.add_space(14.0);
+        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if controls::button(ui, &t.text("terminate-button", None), controls::Kind::Primary, block.is_none()).clicked() {
+                confirmed = true;
+                *open = false;
+            }
+            ui.add_space(8.0);
+            if controls::button(ui, &t.text("dialog-cancel", None), controls::Kind::Secondary, true).clicked() {
+                *open = false;
+            }
+        });
+    });
+    if !confirmed {
+        return;
+    }
+    let name = s.career.world.player(p).name.clone();
+    let outcome = Sim { world: &mut s.career.world, runtime: &mut s.career.runtime, hooks: &mut s.career.systems, human: None }.terminate_contract(p);
+    match outcome {
+        Ok(done) => {
+            if s.selected_player == Some(p) {
+                s.selected_player = None;
+            }
+            let text = match done {
+                brasfoot_simulation::market::Termination::Joined(club, cost) => t.text(
+                    "terminate-done-joined",
+                    Some(&args([("player", name), ("club", s.career.world.club(club).name.clone()), ("cost", format::money(t, cost))])),
+                ),
+                brasfoot_simulation::market::Termination::Retired(cost) => t.text("terminate-done-retired", Some(&args([("player", name), ("cost", format::money(t, cost))]))),
+            };
+            s.status = Some((text, theme::GOOD));
+        }
+        Err(_) => s.status = Some((t.text("terminate-failed", None), theme::WARN)),
     }
 }
 
