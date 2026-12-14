@@ -169,7 +169,7 @@ pub fn inside_block<R>(add: impl FnOnce() -> R) -> R {
     out
 }
 
-fn in_block() -> bool {
+pub fn in_block() -> bool {
     BLOCK_DEPTH.with(|d| d.get() > 0)
 }
 

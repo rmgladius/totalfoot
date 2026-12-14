@@ -71,13 +71,15 @@ awards-ceremony-header-leader = Líder do ranking mundial da temporada
 awards-ceremony-header-nobody = Nenhum jogador com jogos suficientes nesta temporada.
 awards-ceremony-header-club-line = { $club }   ·   { $position }   ·   { $age } anos
 awards-ceremony-header-stats = { $games } jogos   ·   { $goals } gols   ·   { $assists } assistências   ·   nota média { $rating }
-awards-ceremony-header-golden-shoe = Chuteira: { $player } ({ $goals } gols)
-awards-ceremony-header-golden-glove = Luva: { $player }
-awards-ceremony-header-golden-boy = Golden Boy: { $player }
-awards-ceremony-header-centre-back = Zagueiro de Ouro: { $player }
-awards-ceremony-header-full-back = Lateral de Ouro: { $player }
-awards-ceremony-header-midfielder = Meia de Ouro: { $player }
-awards-ceremony-header-coach = Técnico: { $name }
+# the other winners, at the banner's right: the award, then who leads it
+awards-ceremony-header-golden-shoe = Chuteira
+awards-ceremony-header-golden-shoe-player = { $player } ({ $goals } gols)
+awards-ceremony-header-golden-glove = Luva
+awards-ceremony-header-golden-boy = Golden Boy
+awards-ceremony-header-centre-back = Zagueiro de Ouro
+awards-ceremony-header-full-back = Lateral de Ouro
+awards-ceremony-header-midfielder = Meia de Ouro
+awards-ceremony-header-coach = Técnico
 awards-ceremony-no-club = Sem clube
 # Not in the mod: the banner follows the tab
 awards-banner-golden-shoe = CHUTEIRA DE OURO { $year }

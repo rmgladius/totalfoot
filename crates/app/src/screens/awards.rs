@@ -229,7 +229,34 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
     let icon = egui::Rect::from_center_size(pos2(rect.left() + 20.0 + ICON / 2.0, rect.center().y - 1.0), vec2(ICON, ICON));
     painter.circle_filled(icon.center(), ICON / 2.0, GOLD_DARK.gamma_multiply(0.35));
     painter.text(icon.center(), egui::Align2::CENTER_CENTER, banner_glyph(state.tab), egui::FontId::new(ICON * 0.52, theme::icons_family()), GOLD);
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(pos2(icon.right() + 20.0, rect.top() + 14.0), rect.right_bottom() - vec2(20.0, 12.0))));
+    // the Ballon d'Or's banner lists the other awards' leaders on its right, award and name in two
+    // aligned columns: on one line under the stats they ran past the banner's width
+    let mut text_right = rect.right() - 20.0;
+    if state.tab == Tab::BallonDor && !season.ballon_dor(1).is_empty() {
+        let others = other_leaders(t, world, state);
+        if !others.is_empty() {
+            let label_font = theme::regular(12.0);
+            let name_font = theme::bold(12.0);
+            let labels: Vec<_> = others.iter().map(|(l, _)| painter.layout_no_wrap(l.clone(), label_font.clone(), theme::MUTED)).collect();
+            let names: Vec<_> = others.iter().map(|(_, n)| painter.layout_no_wrap(n.clone(), name_font.clone(), theme::TEXT)).collect();
+            let label_w = labels.iter().map(|g| g.size().x).fold(0.0, f32::max);
+            let name_w = names.iter().map(|g| g.size().x).fold(0.0, f32::max);
+            const ROW: f32 = 16.0;
+            let height = others.len() as f32 * ROW;
+            // clear of the close button, centred on the banner
+            let right = rect.right() - 72.0;
+            let left = right - (label_w + 14.0 + name_w);
+            let top = (rect.center().y - 1.0 - height / 2.0).max(rect.top() + 10.0);
+            painter.vline(left - 16.0, top..=top + height, egui::Stroke::new(1.0, GOLD_DARK.gamma_multiply(0.6)));
+            for (i, (label, name)) in labels.into_iter().zip(names).enumerate() {
+                let y = top + i as f32 * ROW + (ROW - label.size().y) / 2.0;
+                painter.galley(pos2(left, y), label, theme::MUTED);
+                painter.galley(pos2(left + label_w + 14.0, y), name, theme::TEXT);
+            }
+            text_right = left - 32.0;
+        }
+    }
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(egui::Rect::from_min_max(pos2(icon.right() + 20.0, rect.top() + 14.0), pos2(text_right, rect.bottom() - 12.0))));
     let ui = &mut child;
     ui.spacing_mut().item_spacing.y = 3.0;
     let year = args([("year", season.year.to_string())]);
@@ -297,31 +324,33 @@ fn header(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &World, s
         _ => "awards-ceremony-header-stats",
     };
     ui.label(egui::RichText::new(t.text(stats_key, Some(&stats))).font(theme::bold(13.0)).color(GOLD));
-    if state.tab != Tab::BallonDor {
-        return;
-    }
+}
+
+/// The other awards' leaders for the Ballon d'Or's banner: the award's name and who leads it.
+fn other_leaders(t: &Translator, world: &World, state: &AwardsState) -> Vec<(String, String)> {
+    let season = &state.season;
+    let name = |c: &Candidate| world.player(c.player).name.clone();
     let mut others = Vec::new();
     if let Some(c) = season.golden_shoe(1).first() {
-        others.push(t.text("awards-ceremony-header-golden-shoe", Some(&args([("player", world.player(c.player).name.clone()), ("goals", c.goals.to_string())]))));
+        let player = t.text("awards-ceremony-header-golden-shoe-player", Some(&args([("player", name(c)), ("goals", c.goals.to_string())])));
+        others.push((t.text("awards-ceremony-header-golden-shoe", None), player));
     }
     if let Some(c) = season.golden_glove(world, 1).first() {
-        others.push(t.text("awards-ceremony-header-golden-glove", Some(&args([("player", world.player(c.player).name.clone())]))));
+        others.push((t.text("awards-ceremony-header-golden-glove", None), name(c)));
     }
     if let Some(c) = season.golden_boy(1).first() {
-        others.push(t.text("awards-ceremony-header-golden-boy", Some(&args([("player", world.player(c.player).name.clone())]))));
+        others.push((t.text("awards-ceremony-header-golden-boy", None), name(c)));
     }
     // not in the original: the best centre-back, full-back and midfielder
     for (role, key) in [(Role::CentreBack, "awards-ceremony-header-centre-back"), (Role::FullBack, "awards-ceremony-header-full-back"), (Role::Midfielder, "awards-ceremony-header-midfielder")] {
         if let Some(c) = season.best_in_role(world, role, 1).first() {
-            others.push(t.text(key, Some(&args([("player", world.player(c.player).name.clone())]))));
+            others.push((t.text(key, None), name(c)));
         }
     }
     if let Some(c) = state.coaches.first() {
-        others.push(t.text("awards-ceremony-header-coach", Some(&args([("name", world.coach(c.coach).name.clone())]))));
+        others.push((t.text("awards-ceremony-header-coach", None), world.coach(c.coach).name.clone()));
     }
-    if !others.is_empty() {
-        ui.add(egui::Label::new(egui::RichText::new(others.join("   ·   ")).font(theme::regular(12.0)).color(theme::MUTED)).wrap());
-    }
+    others
 }
 
 /// The banner's height and its icon's size.

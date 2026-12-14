@@ -161,10 +161,22 @@ impl Table<'_> {
         let total: f32 = widths.iter().sum::<f32>() + check;
         let small = theme::regular(11.0);
 
-        // the header: a click sorts by the column, another one turns the order round
-        let (header, _) = ui.allocate_exact_size(egui::vec2(total, 24.0), egui::Sense::hover());
-        ui.painter().rect_filled(header, 0.0, theme::PANEL);
-        ui.painter().line_segment([header.left_bottom(), header.right_bottom()], Stroke::new(1.0, theme::GRID));
+        // the header: a click sorts by the column, another one turns the order round. In a window's
+        // block it has the look of every other table there (gold titles on a dark strip, no
+        // dividers); on the main screen the original's grid. It runs over the scroll bar's lane too,
+        // so it ends at the block's edge
+        let framed = crate::screens::modkit::in_block();
+        let (strip, _) = ui.allocate_exact_size(egui::vec2(total.max(ui.available_width()), 24.0), egui::Sense::hover());
+        let header = egui::Rect::from_min_size(strip.min, egui::vec2(total, strip.height()));
+        if framed {
+            ui.painter().rect_filled(strip, 6.0, theme::HEADER);
+        } else {
+            ui.painter().rect_filled(strip, 0.0, theme::PANEL);
+            ui.painter().line_segment([strip.left_bottom(), strip.right_bottom()], Stroke::new(1.0, theme::GRID));
+        }
+        let (title_font, title_color) = if framed { (theme::bold(12.0), crate::screens::modkit::GOLD) } else { (small.clone(), theme::TEXT) };
+        // a title sits where its column's text does: the name's at the left, the others centred
+        let names: Vec<bool> = rows.first().map(|r| r.cells.iter().map(|(c, _)| matches!(c, Cell::Name { .. })).collect()).unwrap_or_default();
         let mut x = header.left();
         if let Some(selection) = self.selection.as_deref_mut() {
             let cell = egui::Rect::from_min_size(header.min, egui::vec2(check, header.height()));
@@ -181,16 +193,18 @@ impl Table<'_> {
             paint_check(ui, cell, all, partly);
         }
         let mut sort = *self.sort;
-        for (column, w) in self.columns.iter().zip(&widths) {
+        for (j, (column, w)) in self.columns.iter().zip(&widths).enumerate() {
             let cell = egui::Rect::from_min_size(egui::pos2(x, header.top()), egui::vec2(*w, header.height()));
             x += w;
-            ui.painter().line_segment([cell.right_top(), cell.right_bottom()], Stroke::new(1.0, theme::GRID));
+            if !framed {
+                ui.painter().line_segment([cell.right_top(), cell.right_bottom()], Stroke::new(1.0, theme::GRID));
+            }
             if column.key.is_empty() {
                 continue;
             }
             let response = ui.interact(cell, egui::Id::unique((self.id, "sort", column.key)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
             if response.hovered() {
-                ui.painter().rect_filled(cell.shrink(1.0), 0.0, theme::HOVER);
+                ui.painter().rect_filled(cell.shrink(1.0), if framed { 4.0 } else { 0.0 }, theme::HOVER);
             }
             if response.clicked() {
                 sort = match sort {
@@ -199,12 +213,16 @@ impl Table<'_> {
                 };
             }
             let label = t.text(column.key, None);
-            ui.painter().text(cell.center(), egui::Align2::CENTER_CENTER, &label, small.clone(), theme::TEXT);
+            let painter = ui.painter().with_clip_rect(cell.intersect(ui.clip_rect()));
+            let text = if names.get(j).copied().unwrap_or(false) {
+                painter.text(egui::pos2(cell.left() + 4.0, cell.center().y), egui::Align2::LEFT_CENTER, &label, title_font.clone(), title_color)
+            } else {
+                painter.text(cell.center(), egui::Align2::CENTER_CENTER, &label, title_font.clone(), title_color)
+            };
             if let Some((k, descending)) = sort
                 && k == column.key
             {
-                let width = ui.painter().layout_no_wrap(label, small.clone(), theme::TEXT).size().x;
-                let c = egui::pos2((cell.center().x + width / 2.0 + 6.0).min(cell.right() - 4.0), cell.center().y);
+                let c = egui::pos2((text.right() + 6.0).min(cell.right() - 4.0), cell.center().y);
                 let (tip, base) = if descending { (3.0, -3.0) } else { (-3.0, 3.0) };
                 let arrow = vec![c + egui::vec2(-3.0, base), c + egui::vec2(3.0, base), c + egui::vec2(0.0, tip)];
                 ui.painter().add(egui::Shape::convex_polygon(arrow, theme::ACCENT, Stroke::NONE));
