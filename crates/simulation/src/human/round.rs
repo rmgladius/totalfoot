@@ -62,6 +62,11 @@ impl LiveRound {
         self.over
     }
 
+    /// Another group of today's competitions is still to come on the screen.
+    pub fn has_next_group(&self) -> bool {
+        self.groups.iter().any(|g| g.1)
+    }
+
     pub fn is_on(&self) -> bool {
         self.on
     }
@@ -472,6 +477,12 @@ impl Sim<'_> {
 
     /// `dV.qa()`: one tick of the screen's timer.
     fn round_tick(&mut self, round: &mut LiveRound) {
+        // not in the original's timing: the group's final scores (and shoot-outs) stay on the
+        // screen for a tick, so the screen can hold them; the next tick brings the next group
+        if round.over {
+            self.next_group(round);
+            return;
+        }
         self.runtime.checkpoint(&format!("tick {} {}", round.half, round.minute));
         round.minute += 1;
         let mut finished = false;
@@ -668,7 +679,8 @@ impl Sim<'_> {
     }
 
     /// `dV.qc()`: the end of the group's matches: the scores the screen did not show are
-    /// counted again (`qe()`), then the shoot-outs (`qd()`, `g(I)`), then the next group.
+    /// counted again (`qe()`), then the shoot-outs (`qd()`, `g(I)`); the next tick brings the
+    /// next group.
     fn round_over(&mut self, round: &mut LiveRound) {
         if round.over {
             return;
@@ -703,7 +715,7 @@ impl Sim<'_> {
         for m in shootouts {
             self.shootout(m);
         }
-        self.next_group(round);
+        // the next group comes with the next tick (`round_tick`)
     }
 
     /// `dV.g(I)` and `a.bg`: a shoot-out on the screen. Each kick goes in 70 times in 100; five

@@ -558,7 +558,10 @@ live-round-full-time = Fim de jogo
 live-round-finished = Fim da rodada
 live-round-speed-instant = Pular
 live-round-continue = Continuar
-live-round-penalties = Pên: { $home } x { $away }
+live-round-penalties = Pênaltis: { $home } x { $away }
+live-round-penalties-winner = Pênaltis: { $home } x { $away }   ·   { $club } venceu
+# the group of the human's match is over and another one comes: the button that brings it
+live-round-next-group = Ver próximos jogos
 live-round-pause = Pausar
 live-round-resume = Retomar
 match-view-goal = GOL!

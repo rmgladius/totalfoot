@@ -269,7 +269,10 @@ impl CareerScreen {
         egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::BACKGROUND).inner_margin(12)).show(ui, |ui| {
             home::show(self, ui, t, files);
         });
-        newspaper::drain_news(self, t);
+        // the day's news wait for the round to close, as the main screen did
+        if !self.round_open {
+            newspaper::drain_news(self, t);
+        }
         let ctx = ui.ctx().clone();
         // the restart of an update: the career is saved first
         #[cfg(not(target_arch = "wasm32"))]
@@ -317,7 +320,9 @@ impl CareerScreen {
             self.contract_state = state;
             self.contract_open = open;
         }
-        squad_offer::window(self, &ctx, t, files);
+        if self.offers_may_show() {
+            squad_offer::window(self, &ctx, t, files);
+        }
         let mut open = self.youth_open;
         if open {
             let mut state = self.youth_state.take();
@@ -362,7 +367,7 @@ impl CareerScreen {
             }
         }
         // not in the original: the national teams' offer the day kept
-        if self.career.world.mods.national_offer.is_some() {
+        if self.career.world.mods.national_offer.is_some() && self.offers_may_show() {
             national_offer::window(self, &ctx, t, files);
         }
         // not in the original: the squad of the national team for the tournament it starts today
@@ -379,7 +384,7 @@ impl CareerScreen {
             self.selected_player = None;
         }
         // not in the original: an injured player of the human's national team is back
-        if self.career.national_cover_back().is_some() {
+        if self.career.national_cover_back().is_some() && !self.round_open {
             let mut state = std::mem::take(&mut self.national_cover);
             national_cover::window(self, &mut state, &ctx, t, files);
             self.national_cover = state;
@@ -520,8 +525,10 @@ impl CareerScreen {
                 self.market = Some(state);
             }
         }
-        proposals::master_window(self, &ctx, t, files);
-        proposals::investor_window(self, &ctx, t, files);
+        if self.offers_may_show() {
+            proposals::master_window(self, &ctx, t, files);
+            proposals::investor_window(self, &ctx, t, files);
+        }
         let mut open = self.newspaper_open;
         if open {
             let mut state = self.newspaper_state.take().unwrap_or_default();
@@ -650,6 +657,10 @@ impl CareerScreen {
     /// (`BolaDeOuro.fimDeTemporada`). Here the season's summary comes first, with the awards'
     /// winners in it and the whole ceremony a click away.
     fn open_awards_at_season_end(&mut self, t: &Translator) {
+        // the round of the last match is seen to its end first
+        if self.round_open {
+            return;
+        }
         let over = self.career.world.game.season_over;
         if over && !self.season_over_seen {
             self.summary = Some(season_summary::SummaryState::new(&self.career.world, t));
@@ -673,7 +684,7 @@ impl CareerScreen {
     fn mod_tick(&mut self) {
         let world = &self.career.world;
         let today = (world.season(), world.game.day);
-        if world.game.season_over || world.mods.pre_season.is_some() || self.ticked_at == Some(today) {
+        if world.game.season_over || world.mods.pre_season.is_some() || self.ticked_at == Some(today) || self.round_open {
             return;
         }
         self.ticked_at = Some(today);
@@ -691,7 +702,7 @@ impl CareerScreen {
         let world = &self.career.world;
         let today = (world.season(), world.game.day);
         let Some(club) = self.career.human_club() else { return };
-        if self.club != club || self.contracts_checked_at == Some(today) || self.fast_forward {
+        if self.club != club || self.contracts_checked_at == Some(today) || self.fast_forward || self.round_open {
             return;
         }
         self.contracts_checked_at = Some(today);
@@ -1073,6 +1084,14 @@ impl CareerScreen {
             || self.finances.is_some()
             || self.management.is_some()
             || self.simulate_open
+    }
+
+    /// Not in the original: the offers the day brought (a player's sale or loan, the master
+    /// sponsor, an investor, a national team) come after the round closes and after the season's
+    /// celebration (its summary and the awards' ceremony): the match first, the party, then the
+    /// business.
+    fn offers_may_show(&self) -> bool {
+        !self.round_open && self.summary.is_none() && self.awards.is_none()
     }
 
     /// One day of the fast forward per frame, so that each day's mod tick, news and windows

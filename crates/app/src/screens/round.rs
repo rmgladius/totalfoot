@@ -173,18 +173,29 @@ fn speed_index(world: &World, state: &RoundState) -> usize {
     speed.clamp(0, 5) as usize
 }
 
+/// Not in the original: the group of the human's match is over and another group comes after
+/// it: the screen holds the final scores (and the shoot-outs) until he asks for the next one.
+fn holding(state: &RoundState) -> bool {
+    state.round.on && state.round.is_over() && state.round.has_next_group() && state.round.rows().iter().any(|r| r.human)
+}
+
+/// One tick of the round, and the substitutions window it may ask for.
+fn step(s: &mut CareerScreen, state: &mut RoundState) {
+    let asked = s.career.step_live_round(&mut state.round);
+    state.last_tick = Instant::now();
+    state.after_step(true);
+    if let Some((m, half_time)) = asked {
+        open_substitutions(s, state, m, half_time);
+    }
+}
+
 fn body(s: &mut CareerScreen, state: &mut RoundState, ui: &mut egui::Ui, t: &Translator, files: &GameFiles, open: &mut bool) {
     // the timer (`dV.GO`): one tick per interval while nothing else is on screen
     let human = state.round.rows().iter().any(|r| r.human);
     let interval = Duration::from_millis(if human { HUMAN_SPEEDS } else { OTHER_SPEEDS }[speed_index(&s.career.world, state)]);
-    if !state.paused && state.round.on && state.substitutions.is_none() {
+    if !state.paused && state.round.on && state.substitutions.is_none() && !holding(state) {
         if state.last_tick.elapsed() >= interval {
-            let asked = s.career.step_live_round(&mut state.round);
-            state.last_tick = Instant::now();
-            state.after_step(true);
-            if let Some((m, half_time)) = asked {
-                open_substitutions(s, state, m, half_time);
-            }
+            step(s, state);
         }
         ui.ctx().request_repaint_after(interval.saturating_sub(state.last_tick.elapsed()).max(Duration::from_millis(16)));
     }
@@ -218,9 +229,14 @@ fn body(s: &mut CareerScreen, state: &mut RoundState, ui: &mut egui::Ui, t: &Tra
     });
     ui.add_space(12.0);
     controls(s, state, ui, t, open);
-    // dW: Space and Enter ask for the window of the human's match
+    // dW: Space and Enter ask for the window of the human's match; held at the end of his
+    // group, they bring the next group
     if state.substitutions.is_none() && ui.input(|i| i.key_pressed(egui::Key::Space) || i.key_pressed(egui::Key::Enter)) && state.round.on {
-        state.window_asked = true;
+        if holding(state) {
+            step(s, state);
+        } else if !state.round.is_over() {
+            state.window_asked = true;
+        }
     }
     if std::mem::take(&mut state.window_asked) {
         open_window = state.round.human_row().and_then(|r| r.game_match);
@@ -312,13 +328,22 @@ fn featured_match(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &
             ui.painter().circle_filled(dot, 4.5, SIDE_COLORS[side]);
             ui.painter().galley(pos2(x, y), galley, theme::TEXT);
         }
-        // the shoot-out, once it is played (`gi` is {-1, -1} before)
+        // the shoot-out, once it is played (`gi` is {-1, -1} before): its score and who won it,
+        // green or red for the human's club
         if let [p0, p1] = g.penalty_shootout[..]
             && p0 >= 0
             && p1 >= 0
         {
+            let winner = g.winner.or(if p0 > p1 { Some(h) } else { Some(a) });
+            let club = winner.map(|c| world.club(c).name.clone()).unwrap_or_default();
+            let color = match winner {
+                Some(w) if world.club(w).human => theme::GOOD,
+                Some(_) if human => theme::BAD,
+                _ => theme::ACCENT,
+            };
+            ui.add_space(2.0);
             ui.vertical_centered(|ui| {
-                ui.label(egui::RichText::new(t.text("live-round-penalties", Some(&args([("home", p0), ("away", p1)])))).font(theme::bold(12.0)).color(theme::ACCENT));
+                ui.label(egui::RichText::new(t.text("live-round-penalties-winner", Some(&args([("home", p0.to_string()), ("away", p1.to_string()), ("club", club)])))).font(theme::bold(15.0)).color(color));
             });
         }
         ui.add_space(8.0);
@@ -395,7 +420,7 @@ fn featured_match(ui: &mut egui::Ui, t: &Translator, files: &GameFiles, world: &
             ui.add_space(4.0);
             ui.vertical_centered(|ui| {
                 let key = if human { "live-round-open-substitutions" } else { "live-round-open-lineups" };
-                clicked = controls::button(ui, &t.text(key, None), controls::Kind::Secondary, state.round.on).clicked();
+                clicked = controls::button(ui, &t.text(key, None), controls::Kind::Secondary, state.round.on && !state.round.is_over()).clicked();
             });
         }
     });
@@ -527,7 +552,7 @@ fn match_list(state: &mut RoundState, ui: &mut egui::Ui, t: &Translator, files: 
                 if response.clicked() {
                     state.featured = Some(m);
                 }
-                if response.double_clicked() && state.round.on {
+                if response.double_clicked() && state.round.on && !state.round.is_over() {
                     open = Some(m);
                 }
                 let hover = motion::toward(ui.ctx(), response.id, response.hovered(), motion::HOVER);
@@ -554,9 +579,15 @@ fn match_list(state: &mut RoundState, ui: &mut egui::Ui, t: &Translator, files: 
                 if let (Some(k), Some(day)) = (kickoffs.of(world, clock, m), world.game.days.get(g.day.max(0) as usize)) {
                     ui.painter().text(pos2(rect.left() + 10.0, rect.bottom() - 11.0), egui::Align2::LEFT_CENTER, crate::format::kickoff(t, clock, day.date, k), theme::regular(10.0), theme::MUTED.gamma_multiply(0.8));
                 }
-                // `v.tV()`: the last event shown, under the score
+                // `v.tV()`: the last event shown, under the score; after a shoot-out, its score
                 let last = g.events.iter().enumerate().rev().find(|(i, e)| e.done && e.kind != event_kind::ASSIST && (e.club == Some(h) || e.club == Some(a)) && !pitch.is_some_and(|p| p.waits(*i)));
-                if let Some((_, e)) = last {
+                if let [p0, p1] = g.penalty_shootout[..]
+                    && p0 >= 0
+                    && p1 >= 0
+                {
+                    let text = t.text("live-round-penalties", Some(&args([("home", p0), ("away", p1)])));
+                    ui.painter().text(pos2(rect.center().x, rect.bottom() - 11.0), egui::Align2::CENTER_CENTER, text, theme::bold(11.0), theme::ACCENT);
+                } else if let Some((_, e)) = last {
                     let text = event_text(t, world, e);
                     let galley = ui.painter().layout_no_wrap(text, theme::regular(11.0), theme::MUTED);
                     let width = galley.size().x + 20.0;
@@ -586,7 +617,7 @@ fn controls(s: &mut CareerScreen, state: &mut RoundState, ui: &mut egui::Ui, t: 
                 }
             }
         }
-        if state.round.on {
+        if state.round.on && !holding(state) {
             let key = if state.paused { "live-round-resume" } else { "live-round-pause" };
             if controls::button(ui, &t.text(key, None), controls::Kind::Secondary, true).clicked() {
                 state.paused = !state.paused;
@@ -597,6 +628,15 @@ fn controls(s: &mut CareerScreen, state: &mut RoundState, ui: &mut egui::Ui, t: 
             if !state.round.on {
                 if controls::button(ui, &t.text("live-round-continue", None), controls::Kind::Primary, true).clicked() {
                     *open = false;
+                }
+            } else if holding(state) {
+                if controls::button(ui, &t.text("live-round-next-group", None), controls::Kind::Primary, true).clicked() {
+                    step(s, state);
+                }
+                ui.add_space(8.0);
+                if controls::button(ui, &t.text("live-round-speed-instant", None), controls::Kind::Secondary, true).clicked() {
+                    s.career.finish_live_round(&mut state.round);
+                    state.after_step(true);
                 }
             } else if controls::button(ui, &t.text("live-round-speed-instant", None), controls::Kind::Secondary, true).clicked() {
                 s.career.finish_live_round(&mut state.round);
