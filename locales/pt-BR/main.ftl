@@ -1345,3 +1345,9 @@ terminate-done-retired = Contrato de { $player } rescindido. Nenhum clube o quis
 terminate-failed = Não foi possível rescindir o contrato.
 terminate-blocked-loan = Jogador emprestado não pode ter o contrato rescindido.
 terminate-blocked-squad = O elenco precisa ficar com mais de { $min } jogadores.
+
+# Not in the original: a ban, in its competition, on the squad table's mark and the player's tip
+player-suspended-in = { $competition }: suspenso por { $games } { $games ->
+    [one] jogo
+   *[other] jogos
+}

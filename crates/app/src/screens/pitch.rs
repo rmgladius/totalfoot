@@ -232,4 +232,8 @@ pub fn player_tooltip(ui: &mut egui::Ui, t: &Translator, world: &World, p: Playe
     });
     let traits = format!("{}/{}", widgets::trait_short(t, x.trait1), widgets::trait_short(t, x.trait2));
     ui.label(egui::RichText::new(traits).font(theme::regular(11.0)).color(theme::MUTED));
+    // not in the original: where he is suspended, whatever the next match
+    for line in widgets::suspension_lines(t, world, p) {
+        ui.label(egui::RichText::new(line).font(theme::bold(11.0)).color(theme::BAD));
+    }
 }

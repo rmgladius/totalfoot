@@ -52,8 +52,9 @@ pub enum Cell {
     Energy(i32),
     /// An image of the game's jar, centred.
     Icon(&'static str),
-    /// The red card of a suspended player.
-    Suspended,
+    /// The red card of a suspended player: bright when the ban is in the next match's
+    /// competition, faded when it is in another one; the tip names them.
+    Suspended { next: bool, tip: String },
 }
 
 impl Cell {
@@ -308,10 +309,21 @@ impl Table<'_> {
                     paint_check(ui, check_rect, checked, false);
                 }
                 let mut left = rect.left() + check;
+                let pointer = response.hover_pos();
+                let mut tip = None;
                 for (w, (cell_kind, _)) in widths.iter().zip(row.cells) {
                     let cell = egui::Rect::from_min_size(egui::pos2(left, rect.top()), egui::vec2(*w, rect.height()));
                     left += w;
+                    if let Cell::Suspended { tip: text, .. } = &cell_kind
+                        && pointer.is_some_and(|p| cell.contains(p))
+                    {
+                        tip = Some(text.clone());
+                    }
                     paint_cell(ui, files, &ctx, cell, cell_kind, &small);
+                }
+                // the suspension mark names the competitions
+                if let Some(text) = tip {
+                    response.clone().on_hover_text_at_pointer(text);
                 }
             }
         });
@@ -348,10 +360,11 @@ fn paint_cell(ui: &egui::Ui, files: &GameFiles, ctx: &egui::Context, cell: egui:
                 egui::Image::new(icon).paint_at(ui, egui::Rect::from_center_size(cell.center(), egui::vec2(14.0, 14.0)));
             }
         }
-        Cell::Suspended => {
+        Cell::Suspended { next, .. } => {
             let card = egui::Rect::from_center_size(cell.center(), egui::vec2(9.0, 13.0));
-            ui.painter().rect_filled(card, 1.5, theme::BAD);
-            ui.painter().rect_stroke(card, 1.5, Stroke::new(0.8, Color32::from_white_alpha(180)), egui::StrokeKind::Inside);
+            let (fill, edge) = if next { (theme::BAD, 180) } else { (theme::BAD.gamma_multiply(0.4), 90) };
+            ui.painter().rect_filled(card, 1.5, fill);
+            ui.painter().rect_stroke(card, 1.5, Stroke::new(0.8, Color32::from_white_alpha(edge)), egui::StrokeKind::Inside);
         }
     }
 }
@@ -426,8 +439,13 @@ impl Standard {
             Standard::Marker => {
                 let cell = if x.is_injured(context.today) {
                     Cell::Icon("aicons/icontusao.png")
-                } else if context.next_competition.is_some() && x.competition_stats.iter().find(|h| h.competition_id == context.next_competition).is_some_and(|h| h.is_suspended()) {
-                    Cell::Suspended
+                } else if let bans = widgets::suspensions(world, p)
+                    && !bans.is_empty()
+                {
+                    // not in the original, which marks only the next match's: every ban, so a red in
+                    // the cup shows before the league match in between
+                    let next = bans.iter().any(|&(c, _)| Some(c) == context.next_competition);
+                    Cell::Suspended { next, tip: widgets::suspension_lines(t, world, p).join("\n") }
                 } else {
                     Cell::Empty
                 };

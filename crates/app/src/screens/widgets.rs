@@ -118,6 +118,27 @@ pub fn flag(ui: &mut egui::Ui, files: &GameFiles, id: i32, size: f32) {
     }
 }
 
+/// Not in the original: the player's suspensions, each competition (friendlies aside) with the
+/// matches left to serve (`H.gU` serves the third yellow first, then each red). A ban only
+/// counts in its own competition, as in the original and in Brazil's football.
+pub fn suspensions(world: &World, p: brasfoot_model::ids::PlayerId) -> Vec<(CompetitionId, i32)> {
+    world
+        .player(p)
+        .competition_stats
+        .iter()
+        .filter(|h| h.is_suspended())
+        .filter_map(|h| {
+            let c = h.competition_id?;
+            (world.competition(c).kind != 0).then_some((c, h.red_cards + i32::from(h.yellow_cards >= 3)))
+        })
+        .collect()
+}
+
+/// "Brasileirão - Série A: suspenso por 1 jogo", one line per competition.
+pub fn suspension_lines(t: &Translator, world: &World, p: brasfoot_model::ids::PlayerId) -> Vec<String> {
+    suspensions(world, p).into_iter().map(|(c, games)| t.text("player-suspended-in", Some(&args([("competition", competition_name(t, world, c)), ("games", games.to_string())])))).collect()
+}
+
 /// A competition's name: the saved one, or composed from the catalog for the competitions this
 /// app created (the original composed them in Portuguese when it created them).
 pub fn competition_name(t: &Translator, world: &World, c: CompetitionId) -> String {
